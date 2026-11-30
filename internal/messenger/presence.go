@@ -65,6 +65,9 @@ func (s *Service) presenceLoop() {
 // Refresh retries every offline contact now: the app came back to the
 // screen, or the network changed.
 func (s *Service) Refresh() {
+	s.mu.Lock()
+	clear(s.backoff)
+	s.mu.Unlock()
 	select {
 	case s.refresh <- struct{}{}:
 	default:

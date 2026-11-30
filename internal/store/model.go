@@ -110,6 +110,9 @@ type Message struct {
 	Attachment *Attachment `json:"att,omitempty"`
 	Call       *CallInfo   `json:"call,omitempty"`
 	Status     Status      `json:"status"`
+	// Unsent marks an outgoing message that reached neither the contact
+	// nor their mailbox yet; it's retried until one confirms it.
+	Unsent bool `json:"unsent,omitempty"`
 	// Rev increases on every local change, for the UI's row cache.
 	Rev int `json:"-"`
 }

@@ -159,6 +159,7 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 	s.node.SetHandler(wire.MsgProtocol, s.handleMsgStream)
 	s.node.SetHandler(wire.FileProtocol, s.handleFileStream)
 	s.node.SetOpenHandler(InviteProtocol, s.handleInviteStream)
+	s.recoverOutbox()
 	go s.outboxLoop()
 	go s.presenceLoop()
 	go s.relayLoop()

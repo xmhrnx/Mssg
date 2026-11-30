@@ -91,6 +91,8 @@ func (a *App) chatRow(c store.Contact, state giode.PressState) giode.Element {
 	switch {
 	case c.Unread > 0:
 		right = append(right, giode.Badge(fmt.Sprint(min(c.Unread, 999)), giode.Styles{Background: "theme.primary", FontSize: fsTiny}))
+	case hasLast && m.Outgoing && m.Unsent:
+		right = append(right, icon("circle-alert", 15, "theme.danger"))
 	case hasLast && m.Outgoing && m.Kind != store.KindCall:
 		right = append(right, statusTicks(m.Status, 16))
 	}

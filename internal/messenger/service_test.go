@@ -286,3 +286,50 @@ func TestAdoptedRelayFollowsItsSource(t *testing.T) {
 		t.Fatalf("taken over by another contact: %q", got)
 	}
 }
+
+// TestUnsentRetriedOnReopen: with the contact off and no working relay
+// the message shows as not sent; once the contact is back it's sent,
+// and a message stored without its outbox entry is recovered.
+func TestUnsentRetriedOnReopen(t *testing.T) {
+	aliceDir, bobDir := t.TempDir(), t.TempDir()
+	alice, aliceRec := newPeerIn(t, "Alice", aliceDir)
+	bob, _ := newPeerIn(t, "Bob", bobDir)
+	// A relay that's down: deposits fail.
+	alice.SetRelay(relay.Link{URL: "https://127.0.0.1:1", Token: "x"})
+	card, _ := alice.MyCard()
+	bob.AddFromCard(card)
+	waitFor(t, "handshake", func() bool {
+		c, err := alice.st.Contact(bob.ID())
+		return err == nil && c.Confirmed
+	})
+	bobID := bob.ID()
+	bob.Close()
+	bob.st.Close()
+
+	m, _ := alice.SendText(bobID, "are you there?")
+	waitFor(t, "marked unsent", func() bool {
+		aliceRec.mu.Lock()
+		defer aliceRec.mu.Unlock()
+		got := aliceRec.msgs[m.ID]
+		return got.Unsent && got.Status == store.StatusPending
+	})
+	// The app stopped between storing a message and queueing it.
+	lost := store.Message{ID: "lost-1", Peer: bobID, Outgoing: true, Time: time.Now(), Kind: store.KindText, Text: "second", Status: store.StatusPending}
+	alice.st.AddMessage(&lost)
+	alice.Close()
+	alice.st.Close()
+
+	// Both apps open again.
+	bob2, _ := reopenPeer(t, bobDir)
+	alice2, _ := reopenPeer(t, aliceDir)
+	alice2.Refresh()
+	for _, id := range []string{m.ID, "lost-1"} {
+		waitFor(t, "delivered "+id, func() bool {
+			got, err := alice2.st.Message(id)
+			return err == nil && got.Status >= store.StatusDelivered && !got.Unsent
+		})
+		if _, err := bob2.st.Message(id); err != nil {
+			t.Fatalf("bob missing %s", id)
+		}
+	}
+}

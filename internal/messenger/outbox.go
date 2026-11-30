@@ -82,6 +82,11 @@ func (s *Service) deliverTo(peerID string) {
 	if err != nil {
 		return
 	}
+	// A contact who isn't connected may take a minute to find, or be
+	// off: leave the mail in their mailbox first, then try directly.
+	if !s.node.Connected(id) {
+		s.relayPending(peerID)
+	}
 	for {
 		items, err := s.st.Outbox(peerID)
 		if err != nil || len(items) == 0 {
@@ -110,6 +115,7 @@ func (s *Service) deliverTo(peerID string) {
 			s.backoff[peerID] = time.Now().Add(delay)
 			s.mu.Unlock()
 			s.relayPending(peerID)
+			s.markUnsent(peerID)
 			return
 		}
 		s.st.Dequeue(it.ID)
@@ -122,6 +128,7 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 	switch f.Type {
 	case wire.TMessage:
 		m, err := s.st.UpdateMessage(f.Message.ID, func(m *store.Message) {
+			m.Unsent = false
 			if m.Status < store.StatusDelivered {
 				m.Status = store.StatusDelivered
 			}
@@ -146,6 +153,67 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 			s.learnRelay(peerID, c.Name, reply.Profile.Relay)
 		}
 		s.emitContacts()
+	}
+}
+
+// markUnsent flags the peer's queued messages that reached neither
+// them nor their mailbox, so the conversation shows they're not sent.
+func (s *Service) markUnsent(peerID string) {
+	items, err := s.st.Outbox(peerID)
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		var f wire.Frame
+		if it.Relayed || json.Unmarshal(it.Frame, &f) != nil || f.Type != wire.TMessage || f.Message == nil {
+			continue
+		}
+		m, err := s.st.UpdateMessage(f.Message.ID, func(m *store.Message) {
+			if m.Status == store.StatusPending {
+				m.Unsent = true
+			}
+		})
+		if err == nil && m.Unsent {
+			s.emitMessage(m)
+		}
+	}
+}
+
+// RetryNow sends a contact's waiting messages right away, skipping the
+// pause after failed attempts.
+func (s *Service) RetryNow(peerID string) {
+	s.mu.Lock()
+	delete(s.backoff, peerID)
+	s.mu.Unlock()
+	s.Kick()
+}
+
+// recoverOutbox queues again any outgoing message that was never
+// confirmed but has no outbox entry (the app stopped between storing
+// and queueing it).
+func (s *Service) recoverOutbox() {
+	cs, err := s.st.Contacts()
+	if err != nil {
+		return
+	}
+	for _, c := range cs {
+		queued := map[string]bool{}
+		items, err := s.st.Outbox(c.PeerID)
+		if err != nil {
+			continue
+		}
+		for _, it := range items {
+			queued[it.ID] = true
+		}
+		msgs, err := s.st.Messages(c.PeerID, 0, 500)
+		if err != nil {
+			continue
+		}
+		for _, m := range msgs {
+			if m.Outgoing && m.Kind != store.KindCall && m.Status == store.StatusPending && !queued["msg:"+m.ID] {
+				s.queue("msg:"+m.ID, m.Peer, wire.Frame{Type: wire.TMessage, Message: toWire(m)})
+			}
+		}
 	}
 }
 

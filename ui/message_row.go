@@ -79,8 +79,19 @@ func (a *App) messageRow(m store.Message, prev, next *store.Message, actions *me
 		justify = giode.JustifyEnd
 		pad = giode.Inset{Top: top, Left: 56, Right: 12}
 	}
-	return giode.Row(giode.Styles{Width: -1, Justify: justify, Padding: pad, Wrap: giode.WrapNoWrap},
-		giode.Box(giode.Styles{MaxWidth: bubbleMax}, p))
+	bubbleBox := giode.Element(giode.Box(giode.Styles{MaxWidth: bubbleMax}, p))
+	if m.Outgoing && m.Unsent {
+		bubbleBox = giode.Stack(giode.Styles{Gap: 4, Align: giode.AlignEnd}, bubbleBox, unsentNote())
+	}
+	return giode.Row(giode.Styles{Width: -1, Justify: justify, Padding: pad, Wrap: giode.WrapNoWrap}, bubbleBox)
+}
+
+// unsentNote sits under a message that reached neither the contact nor
+// their mailbox.
+func unsentNote() giode.Element {
+	return giode.Row(giode.Styles{Gap: 5, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
+		icon("circle-alert", 14, "theme.danger"),
+		text("Not sent yet · retrying · tap to retry now", fsTiny+1, "theme.danger", giode.FontWeightMedium))
 }
 
 // bubble picks the body for a message's kind.
@@ -149,7 +160,9 @@ func metaLine(m store.Message, onColor bool) giode.Element {
 		color = "#FFFFFFB8"
 	}
 	items := []giode.Element{text(m.Time.Format("15:04"), fsTiny, color)}
-	if m.Outgoing {
+	if m.Outgoing && m.Unsent {
+		items = append(items, icon("circle-alert", 15, "#FFD2DA"))
+	} else if m.Outgoing {
 		tick := statusTicks(m.Status, 15)
 		if onColor && m.Status != store.StatusFailed {
 			tickColor := "#FFFFFFB8"

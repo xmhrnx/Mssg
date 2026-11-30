@@ -14,6 +14,11 @@ func (a *App) openMessage(id string) {
 		return
 	}
 	m := a.chat.msgs[i]
+	if m.Outgoing && m.Unsent {
+		a.svc.RetryNow(m.Peer)
+		a.toasts.Show(giode.ToastInfo, "Retrying…")
+		return
+	}
 	if m.Attachment == nil {
 		return
 	}

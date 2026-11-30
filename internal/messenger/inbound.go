@@ -44,7 +44,7 @@ func (s *Service) handleFrame(from string, f wire.Frame) wire.Frame {
 		for _, id := range f.IDs {
 			m, err := s.st.UpdateMessage(id, func(m *store.Message) {
 				if m.Outgoing && m.Peer == from && m.Status < store.StatusRead {
-					m.Status = store.StatusRead
+					m.Status, m.Unsent = store.StatusRead, false
 				}
 			})
 			if err == nil {

@@ -161,6 +161,7 @@ func (s *Service) relayPending(peerID string) {
 			it.Relayed = true
 			s.st.Enqueue(it)
 			if m, err := s.st.UpdateMessage(f.Message.ID, func(m *store.Message) {
+				m.Unsent = false
 				if m.Status < store.StatusSent {
 					m.Status = store.StatusSent
 				}
@@ -301,6 +302,9 @@ func (s *Service) handleEnvelope(data []byte) bool {
 func (s *Service) markDelivered(from string, ids []string) {
 	for _, id := range ids {
 		m, err := s.st.UpdateMessage(id, func(m *store.Message) {
+			if m.Outgoing && m.Peer == from {
+				m.Unsent = false
+			}
 			if m.Outgoing && m.Peer == from && m.Status < store.StatusDelivered {
 				m.Status = store.StatusDelivered
 			}

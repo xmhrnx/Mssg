@@ -96,5 +96,7 @@ everyone needs the new link; keep the data folder.
 - A notification on a phone whose app is fully closed, and on iPhones in the background,
   would need push notifications (Firebase Cloud Messaging and Apple Push), which the relay
   could send. That isn't built yet.
-- A single tick on a message means it's waiting in the mailbox; two ticks mean it reached
-  the phone; blue ticks mean it was read.
+- A clock means sending; a single tick means it's waiting in the mailbox; two ticks mean it
+  reached the phone; blue ticks mean it was read. When neither the phone nor the relay can be
+  reached, the message says **Not sent yet**: it's kept and retried on its own, at once when
+  the app is opened again, until the relay or the phone confirms it. Tap it to retry now.
