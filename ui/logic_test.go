@@ -72,3 +72,27 @@ func TestGroupsWith(t *testing.T) {
 		t.Fatal("messages from different sides grouped")
 	}
 }
+
+func TestEmojiLen(t *testing.T) {
+	for s, want := range map[string]int{
+		"#️⃣x":     3,
+		"1x":       0,
+		"👨‍👩‍👧 hi": 5,
+		"🇮🇷!":      2,
+		"👍🏽":       2,
+		"❤️ ok":    2,
+		"🙂‍↔️":     4,
+		"a":        0,
+	} {
+		if got := emojiLen([]rune(s)); got != want {
+			t.Errorf("emojiLen(%q) = %d, want %d", s, got, want)
+		}
+	}
+}
+
+func TestURLPattern(t *testing.T) {
+	got := urlPattern.FindAllString("see https://example.com/a?b=1. and www.test.org, ok", -1)
+	if len(got) != 2 || got[0] != "https://example.com/a?b=1" || got[1] != "www.test.org" {
+		t.Fatalf("%q", got)
+	}
+}

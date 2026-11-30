@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"bytes"
 	"bufio"
 	"context"
 	"crypto/sha256"
@@ -32,12 +33,28 @@ type FileMeta struct {
 	Waveform   []byte
 	// Kind overrides the kind guessed from the MIME type.
 	Kind store.Kind
+	// Photo sends a JPEG as a photo: upright, scaled down and without
+	// its metadata (location, camera). Files sent as files stay as they
+	// are.
+	Photo bool
 }
 
 // SendFile copies a file into the app's storage and offers it to a
 // contact. Images and GIFs get a thumbnail; the contact downloads the
 // bytes from this device when it's online.
 func (s *Service) SendFile(peerID string, r io.Reader, meta FileMeta) (store.Message, error) {
+	if meta.Photo {
+		data, err := io.ReadAll(io.LimitReader(r, 200<<20))
+		if err != nil {
+			return store.Message{}, err
+		}
+		if prepared, ok := mediakit.PreparePhoto(data); ok {
+			data = prepared
+			meta.MIME = "image/jpeg"
+			meta.Name = strings.TrimSuffix(meta.Name, filepath.Ext(meta.Name)) + ".jpg"
+		}
+		r = bytes.NewReader(data)
+	}
 	id := newID()
 	dir := filepath.Join(s.attDir, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

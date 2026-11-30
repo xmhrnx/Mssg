@@ -63,12 +63,11 @@ func (c *imageCache) FromFile(path string, side int) image.Image {
 		return nil
 	}
 	e := c.lookup("f:"+path, func() *imageEntry {
-		f, err := os.Open(path)
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return &imageEntry{err: err}
 		}
-		defer f.Close()
-		img, _, err := image.Decode(f)
+		img, err := mediakit.DecodeUpright(data)
 		if err != nil {
 			return &imageEntry{err: err}
 		}

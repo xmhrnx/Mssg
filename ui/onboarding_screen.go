@@ -67,6 +67,19 @@ func (s *onboardingScreen) finish() {
 	avatar := s.avatar
 	go func() {
 		err := s.a.svc.SetProfile(name, avatar)
+		if err == nil && giode.IsPlatform(giode.PlatformAndroid) {
+			// Android stops apps in the background; staying online (a
+			// small ongoing notification) is what lets messages and calls
+			// arrive with the app closed. It can be turned off in Settings.
+			set := s.a.svc.Settings()
+			set.StayOnline = true
+			err = s.a.svc.SaveSettings(set)
+		}
+		if err == nil && giode.IsPlatform(giode.PlatformMobile) {
+			// Ask now, while setting up, rather than when the first
+			// message arrives. Declining is fine: unread counts remain.
+			_, _ = s.a.g.RequestNotificationPermission(s.a.ctx())
+		}
 		s.a.g.Post(func() {
 			s.cont.Loading(false)
 			if err != nil {

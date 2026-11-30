@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -279,6 +280,11 @@ func (s *Service) addContact(c store.Contact) error {
 		s.mu.Lock()
 		s.contacts[id] = true
 		s.mu.Unlock()
+		// The connection may predate the contact (an invite redeemed
+		// over it), so no connection event will say they're online.
+		if s.node != nil && s.node.Connected(id) {
+			go s.onConnectedness(id, true)
+		}
 	}
 	s.emitContacts()
 	return nil
@@ -315,6 +321,16 @@ func (s *Service) Online(peerID string) bool {
 
 // Contacts returns all contacts.
 func (s *Service) Contacts() ([]store.Contact, error) { return s.st.Contacts() }
+
+// SetNickname sets what this user calls a contact; empty goes back to
+// the name they chose.
+func (s *Service) SetNickname(peerID, nickname string) error {
+	_, err := s.st.UpdateContact(peerID, func(c *store.Contact) { c.Nickname = clip(strings.TrimSpace(nickname), 64) })
+	if err == nil {
+		s.emitContacts()
+	}
+	return err
+}
 
 // DeleteContact removes a contact and the conversation.
 func (s *Service) DeleteContact(peerID string) error {

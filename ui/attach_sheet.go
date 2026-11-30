@@ -24,10 +24,11 @@ type attachOption struct {
 func newAttachSheet(a *App) *attachSheet {
 	s := &attachSheet{a: a}
 	opts := []attachOption{
-		{"image", "Photos & videos", "From your gallery, at full quality", giode.Linear(135, "#7C5CFF", "#B15CFF"), s.pickMedia},
+		{"image", "Photos", "From your gallery", giode.Linear(135, "#7C5CFF", "#B15CFF"), s.pickPhotos},
+		{"film", "Videos", "From your gallery, as they are", giode.Linear(135, "#B15CFF", "#FF5CA8"), s.pickVideos},
 		{"camera", "Camera", "Take a photo now", giode.Linear(135, "#22D3EE", "#4F7BFF"), s.takePhoto},
 		{"sparkles", "GIF", "Send an animated GIF", giode.Linear(135, "#FF7A59", "#FF5470"), s.pickGIF},
-		{"file", "File", "Documents, archives, anything", giode.Linear(135, "#2DD4A4", "#22C3EE"), s.pickFiles},
+		{"file", "File", "Documents, or photos at full quality", giode.Linear(135, "#2DD4A4", "#22C3EE"), s.pickFiles},
 	}
 	for _, o := range opts {
 		o := o
@@ -77,13 +78,24 @@ func (s *attachSheet) report(err error) {
 	}
 }
 
-func (s *attachSheet) pickMedia(peer string) {
-	files, err := s.a.g.PickMedia(s.a.ctx(), giode.MediaOptions{})
+// pickPhotos sends photos from the gallery: the pickers turn them
+// upright JPEGs (HEIC included), and they're sent scaled, as photos.
+func (s *attachSheet) pickPhotos(peer string) {
+	files, err := s.a.g.PickPhotos(s.a.ctx(), giode.PhotoOptions{MaxSide: 2560}, 0)
 	if err != nil {
 		s.report(err)
 		return
 	}
-	s.a.sendPicked(peer, files)
+	s.a.sendPicked(peer, files, true)
+}
+
+func (s *attachSheet) pickVideos(peer string) {
+	files, err := s.a.g.PickMedia(s.a.ctx(), giode.MediaOptions{Videos: true})
+	if err != nil {
+		s.report(err)
+		return
+	}
+	s.a.sendPicked(peer, files, false)
 }
 
 func (s *attachSheet) takePhoto(peer string) {
@@ -92,7 +104,7 @@ func (s *attachSheet) takePhoto(peer string) {
 		s.report(err)
 		return
 	}
-	s.a.sendPicked(peer, []giode.PickedFile{f})
+	s.a.sendPicked(peer, []giode.PickedFile{f}, true)
 }
 
 func (s *attachSheet) pickGIF(peer string) {
@@ -101,7 +113,7 @@ func (s *attachSheet) pickGIF(peer string) {
 		s.report(err)
 		return
 	}
-	s.a.sendPicked(peer, files)
+	s.a.sendPicked(peer, files, false)
 }
 
 func (s *attachSheet) pickFiles(peer string) {
@@ -110,5 +122,5 @@ func (s *attachSheet) pickFiles(peer string) {
 		s.report(err)
 		return
 	}
-	s.a.sendPicked(peer, files)
+	s.a.sendPicked(peer, files, false)
 }

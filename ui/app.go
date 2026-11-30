@@ -50,9 +50,12 @@ type App struct {
 	failure string
 
 	contacts []store.Contact
-	last     map[string]store.Message
-	online   map[string]bool
-	typing   map[string]time.Time
+	// chosenNames are the names contacts chose for themselves; Name in
+	// contacts is what this user sees (their nickname for them, if set).
+	chosenNames map[string]string
+	last        map[string]store.Message
+	online      map[string]bool
+	typing      map[string]time.Time
 
 	stack []route
 
@@ -173,12 +176,19 @@ func (a *App) reloadContacts() {
 				last[c.PeerID] = m
 			}
 		}
-		online := map[string]bool{}
-		for _, c := range cs {
-			online[c.PeerID] = svc.Online(c.PeerID)
+		chosen := map[string]string{}
+		for i, c := range cs {
+			chosen[c.PeerID] = c.Name
+			cs[i].Name = displayName(c)
 		}
 		a.g.Post(func() {
-			a.contacts, a.last, a.online = cs, last, online
+			// Presence is read now, not when loading started, so a
+			// connection made meanwhile isn't overwritten.
+			online := map[string]bool{}
+			for _, c := range cs {
+				online[c.PeerID] = svc.Online(c.PeerID)
+			}
+			a.contacts, a.last, a.online, a.chosenNames = cs, last, online, chosen
 			a.sortContacts()
 		})
 	}()
@@ -202,6 +212,17 @@ func (a *App) onMessage(m store.Message) {
 	}
 	delete(a.typing, m.Peer)
 	a.chat.onMessage(m)
+}
+
+// displayName is what the user sees a contact as.
+func displayName(c store.Contact) string {
+	switch {
+	case c.Nickname != "":
+		return c.Nickname
+	case c.Name != "":
+		return c.Name
+	}
+	return shortID(c.PeerID)
 }
 
 func (a *App) contactByID(peer string) (store.Contact, bool) {
@@ -229,12 +250,27 @@ func (a *App) notifyIncoming(c store.Contact, m store.Message) {
 	if a.svc == nil || c.Muted || !a.svc.Settings().NotifyOnMessages {
 		return
 	}
+	if c2, ok := a.contactByID(c.PeerID); ok {
+		c = c2 // with the user's nickname for them
+	}
 	if a.foreground.Load() {
+		if r := a.top(); r.screen != screenChat || r.peer != c.PeerID {
+			peer := c.PeerID
+			a.toasts.ShowAction(giode.ToastInfo, c.Name+": "+clipText(preview(m), 80), "Open", func() { a.openChat(peer) })
+		}
 		return
 	}
 	// With notifications off or unsupported, the unread badge is all
 	// that's left; there's no one to tell while the app is hidden.
 	_ = a.g.Notify(c.Name, preview(m))
+}
+
+func clipText(s string, n int) string {
+	r := []rune(s)
+	if len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
 }
 
 func (a *App) toastError(err error) {

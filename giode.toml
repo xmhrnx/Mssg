@@ -1,8 +1,8 @@
 [app]
 name = "Mssg"
 id = "app.mssg.messenger"
-version = "1.0.0"
-build = 1
+version = "1.1.0"
+build = 2
 icon = "assets/icon.png"
 splash_color = "#0B0D12"
 splash_color_light = "#F5F6FA"
@@ -15,9 +15,10 @@ schemes = ["mssg"]
 [android]
 min_sdk = 26
 target_sdk = 35
-arch = ["arm64", "arm", "amd64"]
+arch = ["arm64", "arm"]
 permissions = ["network", "camera", "microphone", "android.permission.ACCESS_WIFI_STATE", "android.permission.CHANGE_WIFI_MULTICAST_STATE", "android.permission.VIBRATE"]
 keep_alive = true
+java = ["android/java"]
 notifications = true
 icon_foreground = "assets/android-foreground.png"
 icon_background = "#6A6CFF"

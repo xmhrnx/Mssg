@@ -21,12 +21,17 @@ type contactScreen struct {
 	dialog  *giode.DialogElement
 	yes, no *giode.ButtonElement
 	scroll  *giode.ScrollElement
+	rename  *renameDialog
+	edit    *giode.ButtonElement
 }
 
 func newContactScreen(a *App) *contactScreen {
 	s := &contactScreen{a: a}
 	s.back = iconButton("arrow-left", 22, "Back", a.back)
 	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, FlexGrow: 1})
+	s.rename = newRenameDialog(a)
+	s.edit = giode.Button("Rename", giode.Styles{Color: "theme.primary", BorderRadius: 10, FontSize: fsSmall, Padding: giode.SymmetricInset(10, 4)}).
+		Variant(giode.VariantGhost).Icon(icon("user", 14, "theme.primary")).OnClick(func() { s.rename.show(s.peer) })
 	tile := func(ic, label string, fn func()) *giode.IconButtonElement {
 		return giode.IconButton(icon(ic, 22, "theme.primary"), giode.Styles{Width: 56, Height: 56, BorderRadius: 18, Background: "theme.surface"}).
 			Label(label).OnClick(fn)
@@ -95,7 +100,8 @@ func (s *contactScreen) content() giode.Element {
 		s.a.avatarView(c.Name, c.Avatar, 112, s.a.online[c.PeerID]),
 		giode.Stack(giode.Styles{Gap: 4, Align: giode.AlignCenter},
 			text(c.Name, fsHuge-2, "theme.text", giode.FontWeightBold),
-			text(status, fsSmall, "theme.muted")),
+			text(status, fsSmall, "theme.muted"),
+			s.edit),
 		giode.Row(giode.Styles{Gap: 18, Justify: giode.JustifyCenter},
 			labeledTile(s.message, "Message"), labeledTile(s.voice, "Voice"), labeledTile(s.video, "Video")),
 		safety,
@@ -112,6 +118,7 @@ func (s *contactScreen) view() giode.Element {
 		screenHeader(s.back, "Contact"),
 		s.scroll,
 		s.dialog,
+		s.rename.view(),
 	)
 }
 

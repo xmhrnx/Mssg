@@ -3,7 +3,9 @@ package ui
 import (
 	"fmt"
 
+	"gioui.org/font/opentype"
 	"gioui.org/unit"
+	"golang.org/x/image/font/gofont/gomono"
 
 	"github.com/xmhrnx/giode"
 	"github.com/xmhrnx/giode/styles/properties"
@@ -83,6 +85,22 @@ func setupTheme() error {
 		}
 		files = append(files, giode.FontFile{Family: "Inter", Weight: f.weight, Data: data})
 	}
+	// Color emoji from the app itself: phones' own emoji fonts are often
+	// in formats the renderer can't draw (Samsung's, and the COLRv1 font
+	// of recent Android) or lack newer emoji (older phones). It goes
+	// first in the collection, in place of the Go fonts, so emoji come
+	// from it right after Inter (whose few emoji-like symbols were taken
+	// out) and before any other font's black-and-white symbols.
+	emoji, err := assets.Fonts.ReadFile("fonts/NotoColorEmoji.ttf")
+	if err != nil {
+		return fmt.Errorf("emoji font: %w", err)
+	}
+	emojiFaces, err := opentype.ParseCollection(emoji)
+	if err != nil {
+		return fmt.Errorf("emoji font: %w", err)
+	}
+	giode.RegisterFonts(emojiFaces)
+	files = append(files, giode.FontFile{Family: "Go Mono", Data: gomono.TTF})
 	if err := giode.RegisterFont(files...); err != nil {
 		return err
 	}

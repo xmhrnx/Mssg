@@ -6,6 +6,7 @@ package mediakit
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/draw"
 	"image/gif"
@@ -16,6 +17,7 @@ import (
 	"mime"
 	"path/filepath"
 	"strings"
+	"time"
 
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -67,10 +69,14 @@ func KindOf(mimeType string) store.Kind {
 // ThumbSide is the long side of thumbnails sent with messages.
 const ThumbSide = 360
 
-// Preview decodes an image (the first frame of a GIF) and returns its
-// size and a small JPEG thumbnail.
+// Preview decodes an image (the first frame of a GIF), upright, and
+// returns its size and a small JPEG thumbnail.
 func Preview(r io.Reader) (w, h int, thumb []byte, err error) {
-	img, _, err := image.Decode(r)
+	data, err := readAll(r, 200<<20)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	img, err := DecodeUpright(data)
 	if err != nil {
 		return 0, 0, nil, err
 	}
@@ -205,4 +211,59 @@ func Waveform(samples []int16, n int) []byte {
 		out[i] = byte(min(255, 20+v*235))
 	}
 	return out
+}
+
+// PCM is decoded 16-bit audio.
+type PCM struct {
+	Samples  []int16 // interleaved by channel
+	Rate     int
+	Channels int
+}
+
+// Duration is how long the audio plays.
+func (p PCM) Duration() time.Duration {
+	if p.Rate == 0 || p.Channels == 0 {
+		return 0
+	}
+	return time.Duration(len(p.Samples)/p.Channels) * time.Second / time.Duration(p.Rate)
+}
+
+// ReadWAV decodes a 16-bit PCM WAV file, walking its chunks.
+func ReadWAV(data []byte) (PCM, error) {
+	if len(data) < 12 || string(data[:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return PCM{}, errors.New("not a WAV file")
+	}
+	var p PCM
+	bits := 0
+	for off := 12; off+8 <= len(data); {
+		id, size := string(data[off:off+4]), int(binary.LittleEndian.Uint32(data[off+4:off+8]))
+		body := data[off+8:]
+		if size > len(body) {
+			size = len(body)
+		}
+		switch id {
+		case "fmt ":
+			if size < 16 {
+				return PCM{}, errors.New("bad WAV format chunk")
+			}
+			format := binary.LittleEndian.Uint16(body[0:2])
+			p.Channels = int(binary.LittleEndian.Uint16(body[2:4]))
+			p.Rate = int(binary.LittleEndian.Uint32(body[4:8]))
+			bits = int(binary.LittleEndian.Uint16(body[14:16]))
+			if format != 1 && format != 0xFFFE {
+				return PCM{}, errors.New("WAV isn't PCM")
+			}
+		case "data":
+			if bits != 16 || p.Channels < 1 || p.Channels > 2 || p.Rate <= 0 {
+				return PCM{}, errors.New("unsupported WAV: needs 16-bit mono or stereo")
+			}
+			p.Samples = make([]int16, size/2)
+			for i := range p.Samples {
+				p.Samples[i] = int16(binary.LittleEndian.Uint16(body[i*2:]))
+			}
+			return p, nil
+		}
+		off += 8 + size + size%2
+	}
+	return PCM{}, errors.New("WAV has no audio")
 }

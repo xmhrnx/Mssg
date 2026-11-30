@@ -55,6 +55,9 @@ type callManager struct {
 	// session description was applied, by call ID.
 	early     map[string][]string
 	remoteSet bool
+	// systemRang is set when the phone's own call system shows the call;
+	// systemAnswered when the user answered it there.
+	systemRang, systemAnswered bool
 
 	screen *callScreen
 }
@@ -65,6 +68,7 @@ func newCallManager(a *App) *callManager {
 	telecom.Setup(a.g, telecom.Handler{
 		OnAnswer: func(id string) {
 			if id == m.id && m.phase == callIncoming {
+				m.systemAnswered = true
 				m.accept()
 			}
 		},
@@ -186,6 +190,7 @@ func (m *callManager) timeout(gen int) {
 			m.log(store.CallInfo{Video: m.video, Reason: "unanswered"})
 			m.finish("No answer")
 		case callIncoming:
+			telecom.ReportEnded(m.id, telecom.Unanswered)
 			m.log(store.CallInfo{Video: m.video, Missed: true})
 			m.finish("")
 		}
@@ -314,6 +319,7 @@ func (m *callManager) incoming(peer string, c wire.Call) {
 	m.remote = c.Video
 	go m.a.svc.SendCall(m.a.ctx(), peer, wire.Call{ID: c.ID, Action: wire.CallRing})
 	err := telecom.ReportIncoming(m.a.ctx(), telecom.Call{ID: c.ID, Handle: peer, Name: contact.Name, Video: c.Video})
+	m.systemRang = err == nil
 	if err != nil {
 		// No system call screen: ring in the app.
 		m.startRinging(true)
@@ -331,6 +337,13 @@ func (m *callManager) accept() {
 	}
 	m.stopRinging()
 	m.phase, m.status = callConnecting, "Connecting…"
+	if m.systemRang && !m.systemAnswered {
+		// Answered on the app's screen: answer the system's call too, or
+		// its notification keeps ringing.
+		if err := answerSystemCall(m.id); err != nil {
+			m.a.toastError(err)
+		}
+	}
 	if m.video {
 		m.openCamera()
 	}
@@ -437,6 +450,7 @@ func (m *callManager) reset(peer string, video, outgoing bool) {
 	m.peer, m.video, m.outgoing = peer, video, outgoing
 	m.started = time.Time{}
 	m.muted, m.remote, m.remoteSet = false, false, false
+	m.systemRang, m.systemAnswered = false, false
 	m.facing = camera.Front
 }
 
@@ -444,6 +458,12 @@ func (m *callManager) reset(peer string, video, outgoing bool) {
 func (m *callManager) finish(reason string) {
 	m.gen++
 	m.stopRinging()
+	if m.systemRang {
+		// Whatever ended it, the system's call ends too (a no-op when
+		// it already has).
+		telecom.End(m.id)
+		m.systemRang = false
+	}
 	if m.ticking != nil {
 		close(m.ticking)
 		m.ticking = nil

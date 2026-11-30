@@ -120,6 +120,12 @@ func (s *callScreen) controls() giode.Element {
 	if s.showsRemoteVideo() {
 		bg = giode.Linear(180, "#00000000", "#000000B0")
 	}
+	if m.phase == callIncoming && m.systemRang && giode.IsPlatform(giode.PlatformIOS) {
+		// CallKit owns a ringing call on iPhones; answering it anywhere
+		// but its own screen would leave it ringing.
+		return giode.Stack(giode.Styles{Width: -1, Align: giode.AlignCenter, Padding: pad, BackgroundGradient: bg},
+			text("Answer or decline on the call banner", fsBody, "#FFFFFFCC"))
+	}
 	if m.phase == callIncoming {
 		return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifySpaceEvenly, Align: giode.AlignCenter, Padding: pad, BackgroundGradient: bg},
 			labeled(s.decline, "Decline"), labeled(s.accept, "Answer"))

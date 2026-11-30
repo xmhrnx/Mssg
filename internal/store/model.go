@@ -66,6 +66,9 @@ type Contact struct {
 	InviteToken string `json:"token,omitempty"`
 	Unread      int    `json:"unread"`
 	Muted       bool   `json:"muted"`
+	// Nickname is what this user calls the contact ("Mom"), shown in
+	// place of the name the contact chose.
+	Nickname string `json:"nickname,omitempty"`
 	// RelayURL and RelayToken are the contact's mailbox, used when they
 	// can't be reached directly.
 	RelayURL   string `json:"relayURL,omitempty"`

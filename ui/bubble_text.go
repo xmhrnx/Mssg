@@ -18,7 +18,7 @@ func textBubble(m store.Message, corners giode.Corners) giode.Element {
 		body, color = "Message deleted", "theme.muted"
 	}
 	return giode.Box(st,
-		giode.Text(body, giode.Styles{FontSize: fsBody + 1, LineHeight: 22, Color: color}),
+		messageText(body, giode.Styles{FontSize: fsBody + 1, LineHeight: 22, Color: color}),
 		metaLine(m, m.Outgoing),
 	)
 }

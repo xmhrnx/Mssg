@@ -178,8 +178,18 @@ func (s *settingsScreen) content() giode.Element {
 		section("HOW IT WORKS",
 			giode.Text("Mssg needs no servers or accounts. Your identity is a key made on this device. A one-time wormhole code introduces two devices; after that they find each other through the public IPFS network and talk directly, encrypted with Noise. Relays and calls' STUN servers only ever see ciphertext. Messages to someone offline wait on your device until you're both online, or in a mailbox relay if you run one.",
 				giode.Styles{FontSize: fsSmall, Color: "theme.muted", LineHeight: 20, Padding: giode.SymmetricInset(0, 12)})),
+		giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter, Padding: giode.SymmetricInset(0, 8)},
+			text(versionLine(), fsTiny+1, "theme.muted")),
 	)
 	return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
+}
+
+// versionLine is the app's name and version, as built.
+func versionLine() string {
+	if giode.AppVersion == "" {
+		return "Mssg (development build)"
+	}
+	return "Mssg " + giode.AppVersion
 }
 
 func (s *settingsScreen) view() giode.Element {

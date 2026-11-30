@@ -108,7 +108,7 @@ func (a *App) bubble(m store.Message, corners giode.Corners) giode.Element {
 	}
 	if isJumbo(m.Text) {
 		return giode.Stack(giode.Styles{Gap: 2, Align: alignFor(m.Outgoing)},
-			giode.Text(m.Text, giode.Styles{FontSize: 44}),
+			giode.Text(m.Text, giode.Styles{FontSize: 44, FontFamily: emojiFamily}),
 			metaLine(m, false))
 	}
 	return textBubble(m, corners)

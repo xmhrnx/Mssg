@@ -5,6 +5,7 @@ import (
 
 	"github.com/xmhrnx/giode"
 	"github.com/xmhrnx/giode/components/emojipicker"
+	"github.com/xmhrnx/giode/settings"
 )
 
 // composer is the message field with emoji, attachments, and send or
@@ -51,7 +52,15 @@ func newComposer(a *App, chat *chatScreen) *composer {
 	c.mic = giode.IconButton(icon("mic", 21, "#FFFFFF"), giode.Styles{
 		Width: 44, Height: 44, BorderRadius: 999, BackgroundGradient: gradientMine,
 	}).Label("Record a voice message").OnClick(func() { c.recorder.start(c.peer) })
-	c.picker = giode.EmojiPicker().OnPick(func(e string) { c.field.InsertText(e) })
+	c.picker = giode.EmojiPicker().OnPick(func(e string) {
+		c.field.InsertText(e)
+		recents := c.picker.Recents()
+		go func() {
+			// Remembered across restarts; losing them is harmless.
+			_ = settings.Save("emojiRecents", recents)
+		}()
+	})
+	c.picker.SetRecents(settings.Value("emojiRecents", []string{}))
 	c.emojiBox = giode.Sheet(&c.emojiOn, func() giode.Element { return c.picker }).Detents(giode.DetentMedium, giode.DetentLarge)
 	c.attachSheet = newAttachSheet(a)
 	return c
