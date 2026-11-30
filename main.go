@@ -30,6 +30,7 @@ func main() {
 		FollowSystemTheme: true,
 		OnBackground:      root.OnBackground,
 		OnForeground:      root.OnForeground,
+		OnOpenURL:         root.OnOpenURL,
 		SingleInstanceLock: &giode.SingleInstanceLock{
 			UniqueID: "6d3f0b7e-2c1a-4f7e-9a51-mssg-desktop",
 		},

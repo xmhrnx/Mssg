@@ -70,6 +70,7 @@ type Contact struct {
 	// can't be reached directly.
 	RelayURL   string `json:"relayURL,omitempty"`
 	RelayToken string `json:"relayToken,omitempty"`
+	RelayPin   string `json:"relayPin,omitempty"`
 }
 
 // Attachment describes a file sent with a message.
@@ -127,9 +128,11 @@ type Settings struct {
 	// leave messages while it's off. Shared with contacts.
 	RelayURL   string `json:"relayURL,omitempty"`
 	RelayToken string `json:"relayToken,omitempty"`
+	RelayPin   string `json:"relayPin,omitempty"`
 	// RelayFrom names the contact whose relay was adopted, when the user
 	// didn't set one.
-	RelayFrom string `json:"relayFrom,omitempty"`
+	RelayFrom     string `json:"relayFrom,omitempty"`
+	RelayFromPeer string `json:"relayFromPeer,omitempty"`
 }
 
 // DefaultSettings are used until the user changes something.

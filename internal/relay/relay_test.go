@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -134,5 +135,46 @@ func TestStaleSignatureRejected(t *testing.T) {
 	fr.Ack = []string{"x"}
 	if err := fr.Verify(time.Now()); err == nil {
 		t.Fatal("altered request accepted")
+	}
+}
+
+func TestLinkRoundTrip(t *testing.T) {
+	l := Link{URL: "https://203.0.113.7:8443", Token: "tok-en_1", Pin: "abcDEF_-123"}
+	for _, s := range []string{l.String(), l.AppURL()} {
+		got, err := ParseLink(s)
+		if err != nil || got != l {
+			t.Fatalf("%s: %+v %v", s, got, err)
+		}
+	}
+	got, _ := ParseLink("203.0.113.7:8443")
+	if got.URL != "https://203.0.113.7:8443" {
+		t.Fatal(got.URL)
+	}
+}
+
+func TestPinnedTLS(t *testing.T) {
+	dir := t.TempDir()
+	cert, pin, err := SelfCertificate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, pin2, _ := SelfCertificate(dir); pin2 != pin {
+		t.Fatal("certificate not kept across restarts")
+	}
+	srv, _ := NewServer(filepath.Join(dir, "relay.db"), ServerOptions{})
+	defer srv.Close()
+	ts := httptest.NewUnstartedServer(srv)
+	ts.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	ts.StartTLS()
+	defer ts.Close()
+	bob, _ := testKey(t)
+	if _, err := NewClient(Link{URL: ts.URL, Pin: pin}).Fetch(context.Background(), bob, nil, 0); err != nil {
+		t.Fatalf("pinned fetch: %v", err)
+	}
+	if _, err := NewClient(Link{URL: ts.URL, Pin: "wrong"}).Fetch(context.Background(), bob, nil, 0); err == nil {
+		t.Fatal("wrong pin accepted")
+	}
+	if _, err := NewClient(Link{URL: ts.URL}).Fetch(context.Background(), bob, nil, 0); err == nil {
+		t.Fatal("self-made certificate accepted without a pin")
 	}
 }

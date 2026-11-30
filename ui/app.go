@@ -66,6 +66,8 @@ type App struct {
 	calls      *callManager
 	voice      *voicePlayer
 
+	relayPrompt *relayPrompt
+
 	foreground atomic.Bool
 	keepAlive  func()
 }
@@ -99,6 +101,7 @@ func (a *App) Attach(g *giode.App) {
 	a.viewer = newMediaViewer(a)
 	a.calls = newCallManager(a)
 	a.voice = newVoicePlayer(a)
+	a.relayPrompt = newRelayPrompt(a)
 	applyTheme("system")
 	a.registerAutomation()
 	go a.start()
@@ -356,5 +359,5 @@ func (a *App) readyView() giode.Element {
 		page = a.chats.view()
 	}
 	return giode.Box(giode.Styles{Width: -1, Height: -1},
-		page, a.addContact.view(), a.viewer.view(), a.calls.view())
+		page, a.addContact.view(), a.viewer.view(), a.calls.view(), a.relayPrompt.view())
 }

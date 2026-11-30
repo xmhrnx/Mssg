@@ -10,6 +10,7 @@ description = "Private, peer-to-peer, end-to-end encrypted messaging and calls."
 platforms = ["android", "ios", "macos", "windows", "linux"]
 share_target = false
 ldflags = "-checklinkname=0"
+schemes = ["mssg"]
 
 [android]
 min_sdk = 26

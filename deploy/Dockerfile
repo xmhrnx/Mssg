@@ -6,5 +6,5 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /mssg-relay ./cmd/mssg-
 FROM gcr.io/distroless/static
 COPY --from=build /mssg-relay /mssg-relay
 VOLUME /data
-EXPOSE 80 443 8080
-ENTRYPOINT ["/mssg-relay", "-data", "/data"]
+EXPOSE 8443
+ENTRYPOINT ["/mssg-relay", "-data", "/data", "-addr", ":8443"]

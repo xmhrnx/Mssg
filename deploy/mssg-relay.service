@@ -4,12 +4,10 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-# Put MSSG_RELAY_TOKEN=... in /etc/mssg-relay.env (chmod 600).
-EnvironmentFile=/etc/mssg-relay.env
-ExecStart=/usr/local/bin/mssg-relay -data /var/lib/mssg-relay -domain relay.example.com
+# Set -host to the server's public IP or domain, and -addr to a free port.
+ExecStart=/usr/local/bin/mssg-relay -data /var/lib/mssg-relay -addr :8443 -host YOUR-SERVER
 DynamicUser=yes
 StateDirectory=mssg-relay
-AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

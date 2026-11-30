@@ -16,16 +16,22 @@ import (
 
 // Client talks to one relay.
 type Client struct {
-	URL   string // e.g. https://relay.example.com
+	URL   string // e.g. https://203.0.113.7:8443
 	Token string
+	Pin   string // the relay certificate's fingerprint, if self-made
 	HTTP  *http.Client
+}
+
+// NewClient makes a client for a relay link.
+func NewClient(l Link) *Client {
+	return &Client{URL: l.URL, Token: l.Token, Pin: l.Pin, HTTP: HTTPClient(l.Pin)}
 }
 
 func (c *Client) http() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return http.DefaultClient
+	return HTTPClient(c.Pin)
 }
 
 func (c *Client) url(path string) string { return strings.TrimRight(c.URL, "/") + path }

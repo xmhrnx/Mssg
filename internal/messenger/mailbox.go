@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -22,11 +20,9 @@ import (
 
 const relayPoll = 25 * time.Second
 
-var relayHTTP = &http.Client{Timeout: relayPoll + 20*time.Second}
-
 // RelayStatus describes this device's mailbox for the settings screen.
 type RelayStatus struct {
-	URL     string
+	Link    relay.Link
 	From    string // the contact it was adopted from, if any
 	OK      bool
 	Err     string
@@ -38,15 +34,16 @@ func (s *Service) RelayStatus() RelayStatus {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.relayStatus
-	st.URL, st.From = s.settings.RelayURL, s.settings.RelayFrom
+	st.Link = relay.Link{URL: s.settings.RelayURL, Token: s.settings.RelayToken, Pin: s.settings.RelayPin}
+	st.From = s.settings.RelayFrom
 	return st
 }
 
-// SetRelay sets this device's mailbox (empty to turn it off) and tells
-// contacts where to leave messages.
-func (s *Service) SetRelay(url, token string) error {
+// SetRelay sets this device's mailbox (a zero link turns it off) and
+// tells contacts where to leave messages.
+func (s *Service) SetRelay(l relay.Link) error {
 	set := s.Settings()
-	set.RelayURL, set.RelayToken, set.RelayFrom = strings.TrimRight(strings.TrimSpace(url), "/"), strings.TrimSpace(token), ""
+	set.RelayURL, set.RelayToken, set.RelayPin, set.RelayFrom, set.RelayFromPeer = l.URL, l.Token, l.Pin, "", ""
 	if err := s.SaveSettings(set); err != nil {
 		return err
 	}
@@ -59,22 +56,27 @@ func (s *Service) ownRelay() *wire.Relay {
 	if set.RelayURL == "" {
 		return nil
 	}
-	return &wire.Relay{URL: set.RelayURL, Token: set.RelayToken}
+	return &wire.Relay{URL: set.RelayURL, Token: set.RelayToken, Pin: set.RelayPin}
 }
 
 // learnRelay records a contact's mailbox and, if this device has none,
 // adopts it: two people talking mostly share one relay, and the one who
-// runs it shouldn't have to set up the other's phone.
+// runs it shouldn't have to set up the other's phone. An adopted relay
+// follows the contact it came from when they change it.
 func (s *Service) learnRelay(peerID, name string, r *wire.Relay) {
 	if r == nil || r.URL == "" {
 		return
 	}
-	s.st.UpdateContact(peerID, func(c *store.Contact) { c.RelayURL, c.RelayToken = r.URL, r.Token })
+	s.st.UpdateContact(peerID, func(c *store.Contact) { c.RelayURL, c.RelayToken, c.RelayPin = r.URL, r.Token, r.Pin })
 	set := s.Settings()
-	if set.RelayURL != "" {
+	if set.RelayURL != "" && set.RelayFromPeer != peerID {
 		return
 	}
-	set.RelayURL, set.RelayToken, set.RelayFrom = r.URL, r.Token, name
+	if set.RelayURL == r.URL && set.RelayToken == r.Token && set.RelayPin == r.Pin {
+		return
+	}
+	set.RelayURL, set.RelayToken, set.RelayPin = r.URL, r.Token, r.Pin
+	set.RelayFrom, set.RelayFromPeer = name, peerID
 	if err := s.SaveSettings(set); err != nil {
 		s.ev.Logf("adopt relay: %v", err)
 		return
@@ -111,10 +113,10 @@ func relayable(f wire.Frame) bool {
 // this device's own when they haven't said (they likely share it).
 func (s *Service) relayFor(peerID string) *relay.Client {
 	if c, err := s.st.Contact(peerID); err == nil && c.RelayURL != "" {
-		return &relay.Client{URL: c.RelayURL, Token: c.RelayToken, HTTP: relayHTTP}
+		return relay.NewClient(relay.Link{URL: c.RelayURL, Token: c.RelayToken, Pin: c.RelayPin})
 	}
 	if r := s.ownRelay(); r != nil {
-		return &relay.Client{URL: r.URL, Token: r.Token, HTTP: relayHTTP}
+		return relay.NewClient(relay.Link{URL: r.URL, Token: r.Token, Pin: r.Pin})
 	}
 	return nil
 }
@@ -218,7 +220,7 @@ func (s *Service) relayLoop() {
 		s.mu.Lock()
 		s.relayCancel = cancel
 		s.mu.Unlock()
-		rc := &relay.Client{URL: set.RelayURL, Token: set.RelayToken, HTTP: relayHTTP}
+		rc := relay.NewClient(relay.Link{URL: set.RelayURL, Token: set.RelayToken, Pin: set.RelayPin})
 		envs, err := rc.Fetch(ctx, s.priv, ack, wait)
 		changed := ctx.Err() != nil
 		cancel()

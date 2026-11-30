@@ -15,6 +15,7 @@ import (
 	"github.com/xmhrnx/mssg/internal/p2p"
 	"github.com/xmhrnx/mssg/internal/relay"
 	"github.com/xmhrnx/mssg/internal/store"
+	"github.com/xmhrnx/mssg/internal/wire"
 )
 
 type recorder struct {
@@ -207,7 +208,7 @@ func TestMailboxRelay(t *testing.T) {
 
 	aliceDir := t.TempDir()
 	alice, aliceRec := newPeerIn(t, "Alice", aliceDir)
-	if err := alice.SetRelay(ts.URL, "family"); err != nil {
+	if err := alice.SetRelay(relay.Link{URL: ts.URL, Token: "family"}); err != nil {
 		t.Fatal(err)
 	}
 	bobDir := t.TempDir()
@@ -265,4 +266,23 @@ func TestMailboxRelay(t *testing.T) {
 		m, err := alice2.st.Message(text.ID)
 		return err == nil && m.Status >= store.StatusDelivered
 	})
+}
+
+func TestAdoptedRelayFollowsItsSource(t *testing.T) {
+	alice, _ := newPeer(t, "Alice")
+	bob, _ := newPeer(t, "Bob")
+	alice.SetRelay(relay.Link{URL: "https://one.example:8443", Token: "a"})
+	card, _ := alice.MyCard()
+	bob.AddFromCard(card)
+	if got := bob.Settings().RelayURL; got != "https://one.example:8443" {
+		t.Fatalf("adopted %q", got)
+	}
+	bob.learnRelay(alice.ID(), "Alice", &wire.Relay{URL: "https://two.example:8443", Token: "b", Pin: "p"})
+	if set := bob.Settings(); set.RelayURL != "https://two.example:8443" || set.RelayPin != "p" {
+		t.Fatalf("didn't follow: %+v", set)
+	}
+	bob.learnRelay("someone-else", "Eve", &wire.Relay{URL: "https://eve.example"})
+	if got := bob.Settings().RelayURL; got != "https://two.example:8443" {
+		t.Fatalf("taken over by another contact: %q", got)
+	}
 }

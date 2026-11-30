@@ -44,6 +44,7 @@ const (
 type Relay struct {
 	URL   string `json:"url"`
 	Token string `json:"token,omitempty"`
+	Pin   string `json:"pin,omitempty"` // the relay certificate's fingerprint
 }
 
 // Card is what an invite carries through the wormhole.
