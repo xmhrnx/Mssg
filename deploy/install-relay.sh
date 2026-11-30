@@ -2,20 +2,27 @@
 # Installs the Mssg mailbox relay as a systemd service and prints the QR
 # code to scan with your phone.
 #
+#   curl -fsSL https://github.com/xmhrnx/Mssg/releases/latest/download/install-relay.sh | sh
 #   sh install-relay.sh [binary] [port]
 #
 # binary defaults to the mssg-relay-linux-* file next to this script that
-# matches this machine; port defaults to the first free one from 8443.
+# matches this machine, downloaded from the latest release when it isn't
+# there; port defaults to the first free one from 8443.
 set -eu
 
-dir=$(cd "$(dirname "$0")" && pwd)
+release=https://github.com/xmhrnx/Mssg/releases/latest/download
+dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd || pwd)
 case "$(uname -m)" in
   x86_64|amd64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
   *) echo "Unsupported CPU: $(uname -m)"; exit 1 ;;
 esac
 bin=${1:-$dir/mssg-relay-linux-$arch}
-[ -f "$bin" ] || { echo "Can't find $bin: copy mssg-relay-linux-$arch next to this script."; exit 1; }
+if [ ! -f "$bin" ]; then
+  bin=$(mktemp)
+  echo "Downloading mssg-relay-linux-$arch…"
+  curl -fsSL -o "$bin" "$release/mssg-relay-linux-$arch" || { echo "Download failed."; exit 1; }
+fi
 
 port=${2:-}
 if [ -z "$port" ]; then
