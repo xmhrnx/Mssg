@@ -35,8 +35,16 @@ const (
 	TRead           Type = "read"
 	TTyping         Type = "typing"
 	TCall           Type = "call"
-	TError          Type = "error"
+	// TDelivered reports messages that arrived through the mailbox relay.
+	TDelivered Type = "delivered"
+	TError     Type = "error"
 )
+
+// Relay is a mailbox relay: where to leave messages for a peer.
+type Relay struct {
+	URL   string `json:"url"`
+	Token string `json:"token,omitempty"`
+}
 
 // Card is what an invite carries through the wormhole.
 type Card struct {
@@ -45,13 +53,15 @@ type Card struct {
 	Name    string   `json:"name"`
 	Addrs   []string `json:"addrs,omitempty"`
 	Token   string   `json:"token,omitempty"`
+	Relay   *Relay   `json:"relay,omitempty"`
 }
 
-// Profile is a peer's display name and picture.
+// Profile is a peer's display name, picture and mailbox.
 type Profile struct {
 	Name   string `json:"name"`
 	Avatar []byte `json:"avatar,omitempty"`
 	Rev    int64  `json:"rev"`
+	Relay  *Relay `json:"relay,omitempty"`
 }
 
 // Message is a chat message as sent; attachments carry no local path.

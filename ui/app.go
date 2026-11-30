@@ -122,7 +122,8 @@ func (a *App) start() {
 		InviteRedeemed: func(c store.Contact) {
 			a.g.Post(func() { a.onInviteRedeemed(c) })
 		},
-		Incoming: func(c store.Contact, m store.Message) { a.g.Post(func() { a.notifyIncoming(c, m) }) },
+		RelayStatus: func() { a.g.Invalidate() },
+		Incoming:    func(c store.Contact, m store.Message) { a.g.Post(func() { a.notifyIncoming(c, m) }) },
 	}
 	svc, err := messenger.New(context.Background(), messenger.Options{
 		Store: st, DataDir: dir, DHTServer: giode.IsPlatform(giode.PlatformDesktop), Events: ev,

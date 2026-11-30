@@ -370,6 +370,8 @@ type OutboxItem struct {
 	Frame    []byte    `json:"frame"`
 	Queued   time.Time `json:"queued"`
 	Attempts int       `json:"attempts"`
+	// Relayed is set once the frame was left in the peer's mailbox.
+	Relayed bool `json:"relayed,omitempty"`
 }
 
 // Enqueue adds or replaces an outbox item.

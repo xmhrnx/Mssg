@@ -18,12 +18,14 @@ type onboardingScreen struct {
 	cont   *giode.ButtonElement
 	avatar []byte
 	err    string
+	scroll *giode.ScrollElement
 }
 
 func newOnboardingScreen(a *App) *onboardingScreen {
 	s := &onboardingScreen{a: a}
 	s.name = textField("Your name").Submit(func(string) { s.finish() })
 	s.cont = primaryButton("Get started", s.finish)
+	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, Height: -1})
 	s.photo = giode.Pressable(func(st giode.PressState) giode.Element { return s.photoView(st) }).
 		Label("Choose a profile photo").OnClick(func(giode.ClickEvent) { go s.pickPhoto() })
 	return s
@@ -94,7 +96,9 @@ func (s *onboardingScreen) photoView(st giode.PressState) giode.Element {
 	}, inner)
 }
 
-func (s *onboardingScreen) view() giode.Element {
+func (s *onboardingScreen) view() giode.Element { return s.scroll }
+
+func (s *onboardingScreen) content() giode.Element {
 	features := giode.Stack(giode.Styles{Gap: 14, Width: -1},
 		feature("lock", "End-to-end encrypted", "Only you and the person you talk to can read it."),
 		feature("wifi", "Peer to peer", "Messages, files and calls go straight between devices."),
@@ -108,19 +112,17 @@ func (s *onboardingScreen) view() giode.Element {
 		form = append(form, text(s.err, fsSmall, "theme.danger"))
 	}
 	form = append(form, s.cont)
-	return giode.Scroll(func() giode.Element {
-		return giode.Stack(giode.Styles{Width: -1, Align: giode.AlignCenter, Padding: giode.Inset{Top: 48, Bottom: 32, Left: 24, Right: 24}},
-			giode.Stack(giode.Styles{Width: -1, MaxWidth: 440, Gap: 28, Align: giode.AlignCenter},
-				logoMark(84),
-				giode.Stack(giode.Styles{Gap: 8, Align: giode.AlignCenter},
-					text("Mssg", fsHuge+6, "theme.text", giode.FontWeightBold),
-					giode.Text("Private messaging without servers.", giode.Styles{FontSize: fsBody, Color: "theme.muted", TextAlign: giode.TextAlignCenter}),
-				),
-				features,
-				giode.Stack(giode.Styles{Gap: 14, Width: -1}, form...),
+	return giode.Stack(giode.Styles{Width: -1, Align: giode.AlignCenter, Padding: giode.Inset{Top: 48, Bottom: 32, Left: 24, Right: 24}},
+		giode.Stack(giode.Styles{Width: -1, MaxWidth: 440, Gap: 28, Align: giode.AlignCenter},
+			logoMark(84),
+			giode.Stack(giode.Styles{Gap: 8, Align: giode.AlignCenter},
+				text("Mssg", fsHuge+6, "theme.text", giode.FontWeightBold),
+				giode.Text("Private messaging without servers.", giode.Styles{FontSize: fsBody, Color: "theme.muted", TextAlign: giode.TextAlignCenter}),
 			),
-		)
-	}, giode.Styles{Width: -1, Height: -1})
+			features,
+			giode.Stack(giode.Styles{Gap: 14, Width: -1}, form...),
+		),
+	)
 }
 
 func feature(ic, title, body string) giode.Element {

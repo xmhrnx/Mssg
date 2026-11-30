@@ -16,7 +16,7 @@ import (
 const InviteLifetime = 24 * time.Hour
 
 func (s *Service) card(token string) wire.Card {
-	return wire.Card{Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: token}
+	return wire.Card{Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: token, Relay: s.ownRelay()}
 }
 
 // CreateInvite opens a wormhole with this device's card and returns the
@@ -66,12 +66,13 @@ func (s *Service) AddFromCard(card wire.Card) (store.Contact, error) {
 		return store.Contact{}, err
 	}
 	s.node.AddAddrs(id, card.Addrs)
+	s.learnRelay(card.PeerID, c.Name, card.Relay)
 	s.queue("contact:"+card.PeerID, card.PeerID, wire.Frame{
 		Type:    wire.TContactRequest,
-		Card:    &wire.Card{Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: card.Token},
+		Card:    &wire.Card{Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: card.Token, Relay: s.ownRelay()},
 		Profile: s.wireProfile(),
 	})
-	return c, nil
+	return s.st.Contact(card.PeerID)
 }
 
 // MyCard returns this device's card with a fresh invite token, for

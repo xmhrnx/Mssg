@@ -25,6 +25,8 @@ type settingsScreen struct {
 	auto     *giode.SegmentedElement
 	turn     *giode.InputElement
 	relay    *giode.SwitchElement
+	mailbox  *relaySettings
+	scroll   *giode.ScrollElement
 	loaded   bool
 }
 
@@ -62,6 +64,8 @@ func newSettingsScreen(a *App) *settingsScreen {
 	s.auto.Styles(giode.Styles{Width: -1})
 	s.turn = textField("turn:host:3478|user|password").Submit(func(string) { s.saveTURN() }).OnBlur(s.saveTURN)
 	s.turn.Autocorrect(false)
+	s.mailbox = newRelaySettings(a)
+	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, FlexGrow: 1})
 	s.relay = giode.Input.Switch("").OnChange(func(on bool) { s.update(func(set *store.Settings) { set.RelayOnlyCalls = on }) })
 	return s
 }
@@ -143,8 +147,7 @@ func (s *settingsScreen) pickPhoto() {
 	s.a.g.Post(func() { s.a.toastError(err) })
 }
 
-func (s *settingsScreen) view() giode.Element {
-	s.load()
+func (s *settingsScreen) content() giode.Element {
 	id := s.a.svc.ID()
 	profile := giode.Stack(giode.Styles{Width: -1, Gap: 14, Align: giode.AlignCenter, Padding: giode.SymmetricInset(0, 8)},
 		s.photo,
@@ -165,6 +168,7 @@ func (s *settingsScreen) view() giode.Element {
 			settingRow("Stay online in the background", "Receive messages and calls with the app closed. Uses more battery.", s.online),
 			giode.Stack(giode.Styles{Width: -1, Gap: 10, Padding: giode.SymmetricInset(0, 12)},
 				text("Download media automatically up to", fsBody, "theme.text", giode.FontWeightMedium), s.auto)),
+		s.mailbox.view(),
 		section("CALLS",
 			giode.Stack(giode.Styles{Width: -1, Gap: 8, Padding: giode.SymmetricInset(0, 12)},
 				text("Your own TURN servers", fsBody, "theme.text", giode.FontWeightMedium),
@@ -172,13 +176,16 @@ func (s *settingsScreen) view() giode.Element {
 				s.turn),
 			settingRow("Relay every call", "Hide your IP address from contacts; needs a TURN server", s.relay)),
 		section("HOW IT WORKS",
-			giode.Text("Mssg has no servers or accounts. Your identity is a key made on this device. A one-time wormhole code introduces two devices; after that they find each other through the public IPFS network and talk directly, encrypted with Noise. Relays and calls' STUN servers only ever see ciphertext. Messages to someone offline wait on your device until you're both online.",
+			giode.Text("Mssg needs no servers or accounts. Your identity is a key made on this device. A one-time wormhole code introduces two devices; after that they find each other through the public IPFS network and talk directly, encrypted with Noise. Relays and calls' STUN servers only ever see ciphertext. Messages to someone offline wait on your device until you're both online, or in a mailbox relay if you run one.",
 				giode.Styles{FontSize: fsSmall, Color: "theme.muted", LineHeight: 20, Padding: giode.SymmetricInset(0, 12)})),
 	)
+	return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
+}
+
+func (s *settingsScreen) view() giode.Element {
+	s.load()
 	return giode.Stack(giode.Styles{Width: -1, Height: -1},
 		screenHeader(s.back, "Settings"),
-		giode.Scroll(func() giode.Element {
-			return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
-		}, giode.Styles{Width: -1, FlexGrow: 1}),
+		s.scroll,
 	)
 }

@@ -20,11 +20,13 @@ type contactScreen struct {
 	confirm bool
 	dialog  *giode.DialogElement
 	yes, no *giode.ButtonElement
+	scroll  *giode.ScrollElement
 }
 
 func newContactScreen(a *App) *contactScreen {
 	s := &contactScreen{a: a}
 	s.back = iconButton("arrow-left", 22, "Back", a.back)
+	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, FlexGrow: 1})
 	tile := func(ic, label string, fn func()) *giode.IconButtonElement {
 		return giode.IconButton(icon(ic, 22, "theme.primary"), giode.Styles{Width: 56, Height: 56, BorderRadius: 18, Background: "theme.surface"}).
 			Label(label).OnClick(fn)
@@ -77,7 +79,7 @@ func (s *contactScreen) delete() {
 	}()
 }
 
-func (s *contactScreen) view() giode.Element {
+func (s *contactScreen) content() giode.Element {
 	c, _ := s.a.contactByID(s.peer)
 	status := lastSeen(c.LastSeen)
 	if s.a.online[c.PeerID] {
@@ -102,11 +104,13 @@ func (s *contactScreen) view() giode.Element {
 			settingRow("ID", groupID(c.PeerID), nil)),
 		s.remove,
 	)
+	return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
+}
+
+func (s *contactScreen) view() giode.Element {
 	return giode.Stack(giode.Styles{Width: -1, Height: -1},
 		screenHeader(s.back, "Contact"),
-		giode.Scroll(func() giode.Element {
-			return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
-		}, giode.Styles{Width: -1, FlexGrow: 1}),
+		s.scroll,
 		s.dialog,
 	)
 }

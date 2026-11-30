@@ -39,7 +39,9 @@ type Events struct {
 	InviteRedeemed func(c store.Contact)
 	// Incoming reports a message from a contact, for notifications.
 	Incoming func(c store.Contact, m store.Message)
-	Logf     func(format string, args ...any)
+	// RelayStatus reports a change in the mailbox connection.
+	RelayStatus func()
+	Logf        func(format string, args ...any)
 }
 
 // Options configure the service.
@@ -56,6 +58,7 @@ type Options struct {
 // Service is the running messenger.
 type Service struct {
 	st     *store.Store
+	priv   crypto.PrivKey
 	node   *p2p.Node
 	ev     Events
 	attDir string
@@ -76,6 +79,11 @@ type Service struct {
 	kick    chan struct{}
 	refresh chan struct{}
 	reached []string // contacts reached since the presence loop last looked
+
+	relayCancel context.CancelFunc
+	relayWake   chan struct{}
+	relayStatus RelayStatus
+	closeOnce   sync.Once
 }
 
 // New opens the identity (creating one on first run) and starts the node.
@@ -105,6 +113,8 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 		typingAt:  map[string]time.Time{},
 		kick:      make(chan struct{}, 1),
 		refresh:   make(chan struct{}, 1),
+		relayWake: make(chan struct{}, 1),
+		priv:      priv,
 	}
 	if s.ev.Logf == nil {
 		s.ev.Logf = func(string, ...any) {}
@@ -151,6 +161,7 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 	s.node.SetOpenHandler(InviteProtocol, s.handleInviteStream)
 	go s.outboxLoop()
 	go s.presenceLoop()
+	go s.relayLoop()
 	return s, nil
 }
 
@@ -175,8 +186,12 @@ func loadIdentity(st *store.Store) (crypto.PrivKey, error) {
 
 // Close stops the service.
 func (s *Service) Close() error {
-	s.cancel()
-	return s.node.Close()
+	var err error
+	s.closeOnce.Do(func() {
+		s.cancel()
+		err = s.node.Close()
+	})
+	return err
 }
 
 // ID is this device's permanent peer ID.
@@ -219,6 +234,19 @@ func (s *Service) SetProfile(name string, avatar []byte) error {
 	if err := s.st.SaveProfile(p); err != nil {
 		return err
 	}
+	return s.broadcastProfile()
+}
+
+// broadcastProfile sends the profile, with this device's mailbox, to
+// every confirmed contact.
+func (s *Service) broadcastProfile() error {
+	s.mu.Lock()
+	s.profile.Rev = max(s.profile.Rev+1, time.Now().UnixMilli())
+	p := s.profile
+	s.mu.Unlock()
+	if err := s.st.SaveProfile(p); err != nil {
+		return err
+	}
 	cs, err := s.st.Contacts()
 	if err != nil {
 		return err
@@ -233,7 +261,7 @@ func (s *Service) SetProfile(name string, avatar []byte) error {
 
 func (s *Service) wireProfile() *wire.Profile {
 	p := s.Profile()
-	return &wire.Profile{Name: p.Name, Avatar: p.Avatar, Rev: p.Rev}
+	return &wire.Profile{Name: p.Name, Avatar: p.Avatar, Rev: p.Rev, Relay: s.ownRelay()}
 }
 
 func (s *Service) isContact(p peer.ID) bool {
@@ -271,6 +299,7 @@ func (s *Service) onConnectedness(p peer.ID, online bool) {
 		delete(s.backoff, id)
 		s.mu.Unlock()
 		s.Kick()
+		go s.resumeDownloads(id)
 	}
 	if s.ev.Presence != nil {
 		s.ev.Presence(id, online)

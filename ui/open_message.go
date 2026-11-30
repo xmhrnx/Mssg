@@ -18,6 +18,10 @@ func (a *App) openMessage(id string) {
 		return
 	}
 	if needsDownload(m) {
+		if !a.online[m.Peer] {
+			c, _ := a.contactByID(m.Peer)
+			a.toasts.Show(giode.ToastInfo, "This downloads from "+c.Name+"'s phone once they're online")
+		}
 		if !a.svc.Downloading(id) {
 			go a.svc.Download(id)
 		}

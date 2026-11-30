@@ -69,6 +69,9 @@ internal/
   invite/               wormhole contact cards
   mediakit/             MIME kinds, thumbnails, GIF frames, WAV and waveforms
   messenger/            the engine: handshake, delivery, receipts, files, presence
+  relay/                optional mailbox relay: sealing, server, client
+cmd/mssg-relay/         the relay server
+deploy/                 systemd unit and Dockerfile for the relay
 ui/                     Giode interface, one component per file
 ```
 
@@ -100,11 +103,12 @@ without the system picker.
 
 ## Limits worth knowing
 
-- **Both devices must be online at the same time** for a message to move; there's no server to
-  hold it. Turn on *Stay online in the background* (an Android foreground service) to receive
-  with the app closed. iOS suspends apps in the background, so messages and calls arrive when
-  the app is opened; waking an iPhone for a call needs a VoIP push service, which would be a
-  server.
+- **Offline delivery needs a mailbox relay** you run ([docs/relay.md](docs/relay.md)): it holds
+  sealed text messages, file records (never the files) and receipts for phones that are off.
+  Without one, both devices must be online at the same time for a message to move. With the app
+  fully closed nothing runs, so mail arrives when it's opened; on Android *Stay online in the
+  background* keeps it running. Notifications for a closed app, and calls waking an iPhone,
+  need push notifications, which aren't built yet.
 - **Calls** use public STUN servers (Google, Cloudflare) to learn your public address; on
   networks that block direct connections add your own TURN server in Settings. Audio is G.711
   (telephone quality); video is a pure-Go VP8 at about 1–2 Mbit/s.

@@ -66,6 +66,10 @@ type Contact struct {
 	InviteToken string `json:"token,omitempty"`
 	Unread      int    `json:"unread"`
 	Muted       bool   `json:"muted"`
+	// RelayURL and RelayToken are the contact's mailbox, used when they
+	// can't be reached directly.
+	RelayURL   string `json:"relayURL,omitempty"`
+	RelayToken string `json:"relayToken,omitempty"`
 }
 
 // Attachment describes a file sent with a message.
@@ -119,6 +123,13 @@ type Settings struct {
 	STUN             []string `json:"stun,omitempty"`
 	RelayOnlyCalls   bool     `json:"relayOnlyCalls"`
 	NotifyOnMessages bool     `json:"notify"`
+	// RelayURL and RelayToken are this device's mailbox: where contacts
+	// leave messages while it's off. Shared with contacts.
+	RelayURL   string `json:"relayURL,omitempty"`
+	RelayToken string `json:"relayToken,omitempty"`
+	// RelayFrom names the contact whose relay was adopted, when the user
+	// didn't set one.
+	RelayFrom string `json:"relayFrom,omitempty"`
 }
 
 // DefaultSettings are used until the user changes something.

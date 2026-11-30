@@ -3,6 +3,7 @@ package messenger
 import (
 	"bytes"
 	"context"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 
 	"github.com/xmhrnx/mssg/internal/p2p"
+	"github.com/xmhrnx/mssg/internal/relay"
 	"github.com/xmhrnx/mssg/internal/store"
 )
 
@@ -22,9 +24,15 @@ type recorder struct {
 }
 
 func newPeer(t *testing.T, name string) (*Service, *recorder) {
+	return newPeerIn(t, name, t.TempDir())
+}
+
+var testKeys sync.Map // dir -> database key, so a peer can restart
+
+func newPeerIn(t *testing.T, name, dir string) (*Service, *recorder) {
 	t.Helper()
-	dir := t.TempDir()
 	key, _ := store.NewKey()
+	testKeys.Store(dir, key)
 	st, err := store.Open(filepath.Join(dir, "db"), key)
 	if err != nil {
 		t.Fatal(err)
@@ -32,10 +40,25 @@ func newPeer(t *testing.T, name string) (*Service, *recorder) {
 	if err := st.SaveProfile(store.Profile{Name: name, Rev: 1}); err != nil {
 		t.Fatal(err)
 	}
+	return startPeer(t, st, dir)
+}
+
+func reopenPeer(t *testing.T, dir string) (*Service, *recorder) {
+	t.Helper()
+	key, _ := testKeys.Load(dir)
+	st, err := store.Open(filepath.Join(dir, "db"), key.([]byte))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startPeer(t, st, dir)
+}
+
+func startPeer(t *testing.T, st *store.Store, dir string) (*Service, *recorder) {
+	t.Helper()
 	rec := &recorder{msgs: map[string]store.Message{}, redeemed: make(chan store.Contact, 1)}
 	s, err := New(context.Background(), Options{
 		Store: st, DataDir: dir,
-		Node: &p2p.Config{Bootstrap: []peer.AddrInfo{}, ListenAddrs: []string{"/ip4/127.0.0.1/udp/0/quic-v1", "/ip4/127.0.0.1/tcp/0"}, NoMDNS: true},
+		Node: &p2p.Config{Bootstrap: []peer.AddrInfo{}, NoMDNS: true},
 		Events: Events{
 			Message: func(m store.Message) {
 				rec.mu.Lock()
@@ -169,4 +192,77 @@ func TestInviteTokenSingleUse(t *testing.T) {
 	if ok {
 		t.Fatal("token accepted twice")
 	}
+}
+
+// TestMailboxRelay: Bob is offline when Alice writes; her text and a
+// file offer wait in the relay, Bob gets both when he comes up without
+// Alice, and the file downloads directly once Alice is back.
+func TestMailboxRelay(t *testing.T) {
+	srv, err := relay.NewServer(filepath.Join(t.TempDir(), "relay.db"), relay.ServerOptions{Token: "family"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	t.Cleanup(func() { ts.Close(); srv.Close() })
+
+	aliceDir := t.TempDir()
+	alice, aliceRec := newPeerIn(t, "Alice", aliceDir)
+	if err := alice.SetRelay(ts.URL, "family"); err != nil {
+		t.Fatal(err)
+	}
+	bobDir := t.TempDir()
+	bob, _ := newPeerIn(t, "Bob", bobDir)
+	card, _ := alice.MyCard()
+	if card.Relay == nil || card.Relay.URL != ts.URL {
+		t.Fatalf("card relay %+v", card.Relay)
+	}
+	bob.AddFromCard(card)
+	waitFor(t, "handshake", func() bool {
+		c, err := alice.st.Contact(bob.ID())
+		return err == nil && c.Confirmed && c.RelayURL == ts.URL
+	})
+	if got := bob.Settings().RelayFrom; got != "Alice" {
+		t.Fatalf("bob didn't adopt the relay: %q", got)
+	}
+	bobID := bob.ID()
+	bob.Close()
+	bob.st.Close()
+
+	text, _ := alice.SendText(bobID, "call me when you see this ❤️")
+	data := bytes.Repeat([]byte("photo"), 200_000)
+	file, _ := alice.SendFile(bobID, bytes.NewReader(data), FileMeta{Name: "beach.jpg", MIME: "image/jpeg"})
+	waitFor(t, "relayed", func() bool {
+		aliceRec.mu.Lock()
+		defer aliceRec.mu.Unlock()
+		return aliceRec.msgs[text.ID].Status == store.StatusSent && aliceRec.msgs[file.ID].Status == store.StatusSent
+	})
+
+	// Alice goes offline too; Bob comes back and reads his mailbox.
+	alice.Close()
+	alice.st.Close()
+	bob2, _ := reopenPeer(t, bobDir)
+	waitFor(t, "text from the relay", func() bool {
+		m, err := bob2.st.Message(text.ID)
+		return err == nil && m.Text == text.Text
+	})
+	offer, err := bob2.st.Message(file.ID)
+	if err != nil || offer.Attachment == nil || offer.Attachment.Size != int64(len(data)) || offer.Attachment.State == store.TransferDone {
+		t.Fatalf("file offer: %+v %v", offer.Attachment, err)
+	}
+
+	// Alice comes back: the file comes straight from her device, and
+	// she learns both arrived.
+	alice2, _ := reopenPeer(t, aliceDir)
+	waitFor(t, "direct download", func() bool {
+		m, err := bob2.st.Message(file.ID)
+		return err == nil && m.Attachment.State == store.TransferDone
+	})
+	got, _ := bob2.st.Message(file.ID)
+	if b, _ := os.ReadFile(got.Attachment.Path); !bytes.Equal(b, data) {
+		t.Fatal("downloaded file differs")
+	}
+	waitFor(t, "delivered", func() bool {
+		m, err := alice2.st.Message(text.ID)
+		return err == nil && m.Status >= store.StatusDelivered
+	})
 }

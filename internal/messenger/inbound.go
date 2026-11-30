@@ -59,6 +59,8 @@ func (s *Service) handleFrame(from string, f wire.Frame) wire.Frame {
 		if p := f.Profile; p != nil {
 			s.applyProfile(from, *p)
 		}
+	case wire.TDelivered:
+		s.markDelivered(from, f.IDs)
 	case wire.TCall:
 		if f.Call != nil && s.ev.Call != nil {
 			s.ev.Call(from, *f.Call)
@@ -72,7 +74,7 @@ func (s *Service) handleFrame(from string, f wire.Frame) wire.Frame {
 func errFrame(reason string) wire.Frame { return wire.Frame{Type: wire.TError, Error: reason} }
 
 func (s *Service) applyProfile(from string, p wire.Profile) {
-	_, err := s.st.UpdateContact(from, func(c *store.Contact) {
+	c, err := s.st.UpdateContact(from, func(c *store.Contact) {
 		if p.Rev >= c.Rev {
 			c.Name, c.Avatar, c.Rev = clip(p.Name, 64), p.Avatar, p.Rev
 		}
@@ -80,6 +82,7 @@ func (s *Service) applyProfile(from string, p wire.Profile) {
 		c.Confirmed = true
 	})
 	if err == nil {
+		s.learnRelay(from, c.Name, p.Relay)
 		s.emitContacts()
 	}
 }
@@ -139,7 +142,9 @@ func (s *Service) receiveMessage(from string, wm wire.Message) error {
 	} else if s.ev.Incoming != nil {
 		s.ev.Incoming(c, m)
 	}
-	if a := m.Attachment; a != nil && s.autoDownload(m) {
+	// A file offer from the mailbox waits for the sender to be online;
+	// resumeDownloads picks it up then.
+	if a := m.Attachment; a != nil && s.autoDownload(m) && s.Online(from) {
 		go s.Download(m.ID)
 	}
 	return nil
@@ -200,6 +205,14 @@ func (s *Service) redeem(from peer.ID, f wire.Frame) wire.Frame {
 		return errFrame("store failed")
 	}
 	s.node.AddAddrs(from, f.Card.Addrs)
+	relay := f.Card.Relay
+	if relay == nil && f.Profile != nil {
+		relay = f.Profile.Relay
+	}
+	s.learnRelay(from.String(), c.Name, relay)
+	// When the request came through the mailbox there's no reply to
+	// carry this device's profile; send it on its own.
+	s.queue("profile:"+from.String(), from.String(), wire.Frame{Type: wire.TProfile, Profile: s.wireProfile()})
 	if s.ev.InviteRedeemed != nil {
 		s.ev.InviteRedeemed(c)
 	}

@@ -109,6 +109,7 @@ func (s *Service) deliverTo(peerID string) {
 			s.mu.Lock()
 			s.backoff[peerID] = time.Now().Add(delay)
 			s.mu.Unlock()
+			s.relayPending(peerID)
 			return
 		}
 		s.st.Dequeue(it.ID)
@@ -132,7 +133,7 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 		if reply.Type != wire.TContactOK {
 			return
 		}
-		_, err := s.st.UpdateContact(peerID, func(c *store.Contact) {
+		c, err := s.st.UpdateContact(peerID, func(c *store.Contact) {
 			c.Confirmed = true
 			c.InviteToken = ""
 			if p := reply.Profile; p != nil && p.Rev >= c.Rev {
@@ -141,6 +142,8 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 		})
 		if err != nil {
 			s.ev.Logf("confirm contact: %v", err)
+		} else if reply.Profile != nil {
+			s.learnRelay(peerID, c.Name, reply.Profile.Relay)
 		}
 		s.emitContacts()
 	}
