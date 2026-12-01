@@ -37,7 +37,9 @@ const (
 	TCall           Type = "call"
 	// TDelivered reports messages that arrived through the mailbox relay.
 	TDelivered Type = "delivered"
-	TError     Type = "error"
+	// TDelete withdraws messages the sender deleted for everyone.
+	TDelete Type = "delete"
+	TError  Type = "error"
 )
 
 // Relay is a mailbox relay: where to leave messages for a peer.
@@ -54,15 +56,15 @@ type Card struct {
 	Name    string   `json:"name"`
 	Addrs   []string `json:"addrs,omitempty"`
 	Token   string   `json:"token,omitempty"`
-	Relay   *Relay   `json:"relay,omitempty"`
+	Relays  []Relay  `json:"relays,omitempty"`
 }
 
 // Profile is a peer's display name, picture and mailbox.
 type Profile struct {
-	Name   string `json:"name"`
-	Avatar []byte `json:"avatar,omitempty"`
-	Rev    int64  `json:"rev"`
-	Relay  *Relay `json:"relay,omitempty"`
+	Name   string  `json:"name"`
+	Avatar []byte  `json:"avatar,omitempty"`
+	Rev    int64   `json:"rev"`
+	Relays []Relay `json:"relays,omitempty"`
 }
 
 // Message is a chat message as sent; attachments carry no local path.

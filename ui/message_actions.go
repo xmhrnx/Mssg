@@ -14,7 +14,7 @@ type messageActions struct {
 	msg   store.Message
 	sheet *giode.SheetElement
 
-	copy, save, share, del, retry *giode.PressableElement
+	copy, save, share, del, delAll, retry *giode.PressableElement
 }
 
 func newMessageActions(a *App) *messageActions {
@@ -32,7 +32,15 @@ func newMessageActions(a *App) *messageActions {
 	s.del = actionRow("trash-2", "Delete for me", "theme.danger", func() {
 		id := s.msg.ID
 		go func() {
-			if err := a.svc.DeleteMessage(id); err != nil {
+			if err := a.svc.DeleteForMe(id); err != nil {
+				a.g.Post(func() { a.toastError(err) })
+			}
+		}()
+	}, &s.open)
+	s.delAll = actionRow("trash-2", "Delete for everyone", "theme.danger", func() {
+		id := s.msg.ID
+		go func() {
+			if err := a.svc.DeleteForEveryone(id); err != nil {
 				a.g.Post(func() { a.toastError(err) })
 			}
 		}()
@@ -69,6 +77,9 @@ func (s *messageActions) show(id string) {
 func (s *messageActions) body() giode.Element {
 	m := s.msg
 	var rows []giode.Element
+	if m.Deleted {
+		return giode.Stack(giode.Styles{Width: -1, Gap: 2, Padding: giode.Inset{Bottom: 16}}, s.del)
+	}
 	if m.Kind == store.KindText && m.Text != "" {
 		rows = append(rows, s.copy)
 	}
@@ -79,6 +90,9 @@ func (s *messageActions) body() giode.Element {
 		case !m.Outgoing:
 			rows = append(rows, s.retry)
 		}
+	}
+	if m.Outgoing && m.Kind != store.KindCall {
+		rows = append(rows, s.delAll)
 	}
 	rows = append(rows, s.del)
 	return giode.Stack(giode.Styles{Width: -1, Gap: 2, Padding: giode.Inset{Bottom: 16}}, rows...)

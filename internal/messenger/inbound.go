@@ -61,6 +61,8 @@ func (s *Service) handleFrame(from string, f wire.Frame) wire.Frame {
 		}
 	case wire.TDelivered:
 		s.markDelivered(from, f.IDs)
+	case wire.TDelete:
+		s.withdrawn(from, f.IDs)
 	case wire.TCall:
 		if f.Call != nil && s.ev.Call != nil {
 			s.ev.Call(from, *f.Call)
@@ -82,7 +84,7 @@ func (s *Service) applyProfile(from string, p wire.Profile) {
 		c.Confirmed = true
 	})
 	if err == nil {
-		s.learnRelay(from, c.Name, p.Relay)
+		s.learnRelays(from, c.Name, p.Relays)
 		s.emitContacts()
 	}
 }
@@ -205,11 +207,11 @@ func (s *Service) redeem(from peer.ID, f wire.Frame) wire.Frame {
 		return errFrame("store failed")
 	}
 	s.node.AddAddrs(from, f.Card.Addrs)
-	relay := f.Card.Relay
-	if relay == nil && f.Profile != nil {
-		relay = f.Profile.Relay
+	relays := f.Card.Relays
+	if len(relays) == 0 && f.Profile != nil {
+		relays = f.Profile.Relays
 	}
-	s.learnRelay(from.String(), c.Name, relay)
+	s.learnRelays(from.String(), c.Name, relays)
 	// When the request came through the mailbox there's no reply to
 	// carry this device's profile; send it on its own.
 	s.queue("profile:"+from.String(), from.String(), wire.Frame{Type: wire.TProfile, Profile: s.wireProfile()})

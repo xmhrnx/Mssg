@@ -208,22 +208,22 @@ func TestMailboxRelay(t *testing.T) {
 
 	aliceDir := t.TempDir()
 	alice, aliceRec := newPeerIn(t, "Alice", aliceDir)
-	if err := alice.SetRelay(relay.Link{URL: ts.URL, Token: "family"}); err != nil {
+	if err := alice.AddRelay(relay.Link{URL: ts.URL, Token: "family"}); err != nil {
 		t.Fatal(err)
 	}
 	bobDir := t.TempDir()
 	bob, _ := newPeerIn(t, "Bob", bobDir)
 	card, _ := alice.MyCard()
-	if card.Relay == nil || card.Relay.URL != ts.URL {
-		t.Fatalf("card relay %+v", card.Relay)
+	if len(card.Relays) != 1 || card.Relays[0].URL != ts.URL {
+		t.Fatalf("card relays %+v", card.Relays)
 	}
 	bob.AddFromCard(card)
 	waitFor(t, "handshake", func() bool {
 		c, err := alice.st.Contact(bob.ID())
-		return err == nil && c.Confirmed && c.RelayURL == ts.URL
+		return err == nil && c.Confirmed && len(c.Relays) == 1 && c.Relays[0].URL == ts.URL
 	})
-	if got := bob.Settings().RelayFrom; got != "Alice" {
-		t.Fatalf("bob didn't adopt the relay: %q", got)
+	if rs := bob.Settings().Relays; len(rs) != 1 || rs[0].From != "Alice" {
+		t.Fatalf("bob didn't adopt the relay: %+v", rs)
 	}
 	bobID := bob.ID()
 	bob.Close()
@@ -268,23 +268,66 @@ func TestMailboxRelay(t *testing.T) {
 	})
 }
 
-func TestAdoptedRelayFollowsItsSource(t *testing.T) {
+func TestAdoptedRelaysFollowTheirSource(t *testing.T) {
 	alice, _ := newPeer(t, "Alice")
 	bob, _ := newPeer(t, "Bob")
-	alice.SetRelay(relay.Link{URL: "https://one.example:8443", Token: "a"})
+	alice.AddRelay(relay.Link{URL: "https://one.example:8443", Token: "a"})
 	card, _ := alice.MyCard()
 	bob.AddFromCard(card)
-	if got := bob.Settings().RelayURL; got != "https://one.example:8443" {
-		t.Fatalf("adopted %q", got)
+	if rs := bob.Settings().Relays; len(rs) != 1 || rs[0].URL != "https://one.example:8443" {
+		t.Fatalf("adopted %+v", rs)
 	}
-	bob.learnRelay(alice.ID(), "Alice", &wire.Relay{URL: "https://two.example:8443", Token: "b", Pin: "p"})
-	if set := bob.Settings(); set.RelayURL != "https://two.example:8443" || set.RelayPin != "p" {
-		t.Fatalf("didn't follow: %+v", set)
+	// Alice moves to a new server, keeping the old one as a fallback.
+	bob.learnRelays(alice.ID(), "Alice", []wire.Relay{{URL: "https://two.example:8443", Token: "b", Pin: "p"}, {URL: "https://one.example:8443", Token: "a"}})
+	if rs := bob.Settings().Relays; len(rs) != 2 || rs[0].URL != "https://two.example:8443" || rs[0].Pin != "p" {
+		t.Fatalf("didn't follow: %+v", rs)
 	}
-	bob.learnRelay("someone-else", "Eve", &wire.Relay{URL: "https://eve.example"})
-	if got := bob.Settings().RelayURL; got != "https://two.example:8443" {
-		t.Fatalf("taken over by another contact: %q", got)
+	bob.learnRelays("someone-else", "Eve", []wire.Relay{{URL: "https://eve.example"}})
+	if rs := bob.Settings().Relays; rs[0].URL != "https://two.example:8443" {
+		t.Fatalf("taken over by another contact: %+v", rs)
 	}
+	// Relays the user adds stay theirs.
+	bob.AddRelay(relay.Link{URL: "https://mine.example"})
+	bob.learnRelays(alice.ID(), "Alice", []wire.Relay{{URL: "https://three.example"}})
+	if rs := bob.Settings().Relays; len(rs) != 3 {
+		t.Fatalf("user's relays replaced: %+v", rs)
+	}
+}
+
+// TestRelayFallback: the first relay is down, the second carries it.
+func TestRelayFallback(t *testing.T) {
+	srv, err := relay.NewServer(filepath.Join(t.TempDir(), "relay.db"), relay.ServerOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	t.Cleanup(func() { ts.Close(); srv.Close() })
+	aliceDir, bobDir := t.TempDir(), t.TempDir()
+	alice, _ := newPeerIn(t, "Alice", aliceDir)
+	alice.AddRelay(relay.Link{URL: "http://127.0.0.1:1"}) // down
+	alice.AddRelay(relay.Link{URL: ts.URL})
+	bob, _ := newPeerIn(t, "Bob", bobDir)
+	card, _ := alice.MyCard()
+	bob.AddFromCard(card)
+	waitFor(t, "handshake", func() bool {
+		c, err := alice.st.Contact(bob.ID())
+		return err == nil && c.Confirmed
+	})
+	bobID := bob.ID()
+	bob.Close()
+	bob.st.Close()
+	m, _ := alice.SendText(bobID, "through the second relay")
+	waitFor(t, "relayed", func() bool {
+		got, _ := alice.st.Message(m.ID)
+		return got.Status == store.StatusSent
+	})
+	alice.Close()
+	alice.st.Close()
+	bob2, _ := reopenPeer(t, bobDir)
+	waitFor(t, "received", func() bool {
+		_, err := bob2.st.Message(m.ID)
+		return err == nil
+	})
 }
 
 // TestUnsentRetriedOnReopen: with the contact off and no working relay
@@ -295,7 +338,7 @@ func TestUnsentRetriedOnReopen(t *testing.T) {
 	alice, aliceRec := newPeerIn(t, "Alice", aliceDir)
 	bob, _ := newPeerIn(t, "Bob", bobDir)
 	// A relay that's down: deposits fail.
-	alice.SetRelay(relay.Link{URL: "https://127.0.0.1:1", Token: "x"})
+	alice.AddRelay(relay.Link{URL: "https://127.0.0.1:1", Token: "x"})
 	card, _ := alice.MyCard()
 	bob.AddFromCard(card)
 	waitFor(t, "handshake", func() bool {
@@ -331,5 +374,38 @@ func TestUnsentRetriedOnReopen(t *testing.T) {
 		if _, err := bob2.st.Message(id); err != nil {
 			t.Fatalf("bob missing %s", id)
 		}
+	}
+}
+
+func TestDeleteForEveryone(t *testing.T) {
+	alice, _ := newPeer(t, "Alice")
+	bob, _ := newPeer(t, "Bob")
+	card, _ := alice.MyCard()
+	bob.AddFromCard(card)
+	waitFor(t, "handshake", func() bool {
+		c, err := alice.st.Contact(bob.ID())
+		return err == nil && c.Confirmed
+	})
+	m, _ := alice.SendFile(bob.ID(), bytes.NewReader([]byte("oops")), FileMeta{Name: "oops.txt"})
+	waitFor(t, "received", func() bool { _, err := bob.st.Message(m.ID); return err == nil })
+	if err := alice.DeleteForEveryone(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "withdrawn", func() bool {
+		got, err := bob.st.Message(m.ID)
+		return err == nil && got.Deleted && got.Attachment == nil
+	})
+	if got, _ := alice.st.Message(m.ID); !got.Deleted {
+		t.Fatal("sender kept it")
+	}
+	// Bob can't withdraw Alice's message from her phone.
+	if err := bob.DeleteForEveryone(m.ID); err == nil {
+		t.Fatal("deleted someone else's message for everyone")
+	}
+	if err := bob.DeleteForMe(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.st.Message(m.ID); err == nil {
+		t.Fatal("still there after delete for me")
 	}
 }

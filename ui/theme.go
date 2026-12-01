@@ -83,7 +83,7 @@ func setupTheme() error {
 		if err != nil {
 			return fmt.Errorf("font %s: %w", f.name, err)
 		}
-		files = append(files, giode.FontFile{Family: "Inter", Weight: f.weight, Data: data})
+		files = append(files, giode.FontFile{Family: "Mssg Sans", Weight: f.weight, Data: data})
 	}
 	// Color emoji from the app itself: phones' own emoji fonts are often
 	// in formats the renderer can't draw (Samsung's, and the COLRv1 font
@@ -104,7 +104,7 @@ func setupTheme() error {
 	if err := giode.RegisterFont(files...); err != nil {
 		return err
 	}
-	giode.SetDefaultFont("Inter")
+	giode.SetDefaultFont("Mssg Sans")
 	return giode.RegisterIconsFS(assets.Icons, "icons")
 }
 

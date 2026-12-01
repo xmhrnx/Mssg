@@ -20,9 +20,9 @@ type relayPrompt struct {
 
 func newRelayPrompt(a *App) *relayPrompt {
 	p := &relayPrompt{a: a}
-	p.use = giode.Button("Use this relay", giode.Styles{Background: "theme.primary", Color: "#FFFFFF", BorderRadius: 12}).OnClick(func() {
+	p.use = giode.Button("Add this relay", giode.Styles{Background: "theme.primary", Color: "#FFFFFF", BorderRadius: 12}).OnClick(func() {
 		p.open = false
-		a.settings.mailbox.use(p.link)
+		a.settings.mailbox.add(p.link)
 	})
 	p.no = giode.Button("Cancel", giode.Styles{Color: "theme.text", BorderRadius: 12}).Variant(giode.VariantGhost).OnClick(func() { p.open = false })
 	p.dialog = giode.Dialog(&p.open, func() giode.Element {
@@ -32,7 +32,7 @@ func newRelayPrompt(a *App) *relayPrompt {
 			host = u.Host
 		}
 		return giode.Stack(giode.Styles{Gap: 14, MaxWidth: 340},
-			text("Use this mailbox relay?", fsTitle, "theme.text", giode.FontWeightSemiBold),
+			text("Add this mailbox relay?", fsTitle, "theme.text", giode.FontWeightSemiBold),
 			text("Contacts will leave encrypted messages for you at "+host+" while your phone is off. Only use a relay you or someone you trust runs.", fsSmall+1, "theme.muted"),
 			giode.Row(giode.Styles{Gap: 8, Justify: giode.JustifyEnd, Width: -1}, p.no, p.use))
 	}, giode.Styles{Background: "theme.surface", BorderRadius: 18})
@@ -41,14 +41,16 @@ func newRelayPrompt(a *App) *relayPrompt {
 
 func (p *relayPrompt) view() giode.Element { return p.dialog }
 
-// OnOpenURL handles links that open the app: mssg://relay?… from the
-// relay's QR code.
+func (p *relayPrompt) ask(l relay.Link) {
+	p.link = l
+	p.open = true
+}
+
+// OnOpenURL handles links that open the app: invites and relays, from
+// QR codes scanned with the phone's camera.
 func (a *App) OnOpenURL(u *url.URL) {
-	l, err := relay.ParseLink(u.String())
-	if err != nil || l.URL == "" {
-		a.toasts.Show(giode.ToastWarning, "That link isn't a relay link")
+	if a.phase != phaseReady {
 		return
 	}
-	a.relayPrompt.link = l
-	a.relayPrompt.open = true
+	a.handleLink(u.String())
 }

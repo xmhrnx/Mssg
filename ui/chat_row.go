@@ -13,11 +13,11 @@ import (
 // preview is a one-line summary of a message for the chat list and
 // notifications.
 func preview(m store.Message) string {
+	if m.Deleted {
+		return "🗑 This message was deleted"
+	}
 	switch m.Kind {
 	case store.KindText:
-		if m.Text == "" {
-			return "Message deleted"
-		}
 		return strings.Join(strings.Fields(m.Text), " ")
 	case store.KindImage:
 		return "📷 Photo"

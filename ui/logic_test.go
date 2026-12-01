@@ -96,3 +96,17 @@ func TestURLPattern(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestInviteCode(t *testing.T) {
+	for in, want := range map[string]string{
+		inviteURL("7-guitarist-revenge"): "7-guitarist-revenge",
+		"7 Guitarist revenge":            "7-guitarist-revenge",
+		"https://example.com":            "",
+		"mssg://relay?u=https://x":       "",
+	} {
+		got, ok := inviteCode(in)
+		if ok != (want != "") || got != want && want != "" {
+			t.Errorf("inviteCode(%q) = %q %v", in, got, ok)
+		}
+	}
+}

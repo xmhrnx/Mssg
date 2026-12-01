@@ -154,7 +154,7 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 		if err != nil {
 			s.ev.Logf("confirm contact: %v", err)
 		} else if reply.Profile != nil {
-			s.learnRelay(peerID, c.Name, reply.Profile.Relay)
+			s.learnRelays(peerID, c.Name, reply.Profile.Relays)
 		}
 		s.emitContacts()
 	}

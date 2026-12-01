@@ -59,17 +59,30 @@ The relay prints a QR code and a link on start. To see them again at any time:
 mssg-relay -data /var/lib/mssg-relay -addr :8443 -host 203.0.113.7 -link
 ```
 
-- **Scan the QR code** in the terminal with your phone's camera. It opens Mssg and asks to
-  use the relay. (If your terminal has a light background and the phone won't read it, try
-  a dark one.)
-- Or **paste the link** (`https://203.0.113.7:8443#p=…&t=…`) into **Settings → Mailbox
-  relay** and tap **Save relay**.
+In the app: **Settings → Mailbox relays → Scan the relay's QR code**, or paste the link
+(`https://203.0.113.7:8443#p=…&t=…`) and tap **Add**. Scanning the terminal's QR code with the
+phone's own camera works too: it opens Mssg and asks to add the relay. The relay's line turns
+to *Connected*.
 
-The status line turns to *Connected*.
+Your contacts don't need to do anything. Your relays travel in your invite QR codes and your
+profile, and a contact without relays of their own uses yours (their settings say *Shared by
+<your name>; follows their changes*). Set up the relay first, then invite people.
 
-Your mom doesn't need to do anything. Your relay travels in your invite codes and profile, and
-a contact without a relay of their own adopts yours (their settings say *Using <your name>'s
-relay*) and follows it if you change it. Set up the relay first, then invite her.
+## Several relays, and changing servers
+
+You can add more than one relay. Contacts leave messages in the first one that answers, and
+your phone reads all of them, so if one server is down the next takes over.
+
+To move to a new server, nobody needs to reconnect:
+
+1. Install the relay on the new server and add it in Settings (keep the old one).
+2. Your phone tells your contacts about it right away, directly or through the old relay;
+   their phones follow.
+3. After a few days, or once you've heard from everyone, remove the old one in Settings and
+   shut it down.
+
+If the old server is already gone, contacts learn the new relay the next time both phones
+are online at the same moment.
 
 ## Options
 

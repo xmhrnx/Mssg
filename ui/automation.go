@@ -17,6 +17,14 @@ import (
 // system's file pickers: they only exist while the MCP server runs
 // (GIODE_MCP=1), for tests and agents.
 func (a *App) registerAutomation() {
+	type linkIn struct {
+		Link string `json:"link" description:"What a QR code would hold: an invite or relay link"`
+	}
+	a.g.MCPTool(mcp.Func("open_link", "Acts on a link as if a QR code holding it was scanned.",
+		func(ctx context.Context, in linkIn) (any, error) {
+			a.g.Post(func() { a.handleLink(in.Link) })
+			return "opened", nil
+		}))
 	type sendIn struct {
 		Contact string `json:"contact" description:"The contact's name"`
 		Path    string `json:"path" description:"A file on this computer"`

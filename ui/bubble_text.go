@@ -12,13 +12,21 @@ func textBubble(m store.Message, corners giode.Corners) giode.Element {
 	st.Padding = giode.Inset{Top: 8, Bottom: 6, Left: 13, Right: 13}
 	st.FlexDirection = giode.FlexDirectionColumn
 	st.Gap = 2
-	body := m.Text
-	color := st.Color
-	if body == "" {
-		body, color = "Message deleted", "theme.muted"
+	if m.Deleted {
+		note := "This message was deleted"
+		if m.Outgoing {
+			note = "You deleted this message"
+		}
+		color := mutedOn(m.Outgoing)
+		return giode.Box(st,
+			giode.Row(giode.Styles{Gap: 6, Align: giode.AlignCenter},
+				icon("trash-2", 14, color),
+				giode.Text(note, giode.Styles{FontSize: fsBody, FontStyle: giode.FontStyleItalic, Color: color})),
+			metaLine(m, m.Outgoing),
+		)
 	}
 	return giode.Box(st,
-		messageText(body, giode.Styles{FontSize: fsBody + 1, LineHeight: 22, Color: color}),
+		messageText(m.Text, giode.Styles{FontSize: fsBody + 1, LineHeight: 22, Color: st.Color}),
 		metaLine(m, m.Outgoing),
 	)
 }

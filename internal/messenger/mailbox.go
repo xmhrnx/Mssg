@@ -20,30 +20,65 @@ import (
 
 const relayPoll = 25 * time.Second
 
-// RelayStatus describes this device's mailbox for the settings screen.
-type RelayStatus struct {
+// RelayState describes one of this device's mailboxes for the settings
+// screen.
+type RelayState struct {
 	Link    relay.Link
-	From    string // the contact it was adopted from, if any
+	From    string // the contact it was adopted from; empty if added here
 	OK      bool
 	Err     string
 	Checked time.Time
 }
 
-// RelayStatus reports how fetching from the mailbox is going.
-func (s *Service) RelayStatus() RelayStatus {
+// Relays lists this device's mailboxes and how reading them is going.
+func (s *Service) Relays() []RelayState {
+	set := s.Settings()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := s.relayStatus
-	st.Link = relay.Link{URL: s.settings.RelayURL, Token: s.settings.RelayToken, Pin: s.settings.RelayPin}
-	st.From = s.settings.RelayFrom
-	return st
+	out := make([]RelayState, 0, len(set.Relays))
+	for _, r := range set.Relays {
+		st := s.relayStates[r.URL]
+		st.Link = relay.Link{URL: r.URL, Token: r.Token, Pin: r.Pin}
+		st.From = r.From
+		out = append(out, st)
+	}
+	return out
 }
 
-// SetRelay sets this device's mailbox (a zero link turns it off) and
-// tells contacts where to leave messages.
-func (s *Service) SetRelay(l relay.Link) error {
+// AddRelay adds a mailbox (or updates one with the same address) and
+// tells contacts. Relays adopted from a contact stay, as fallbacks.
+func (s *Service) AddRelay(l relay.Link) error {
+	if l.URL == "" {
+		return errors.New("empty relay link")
+	}
 	set := s.Settings()
-	set.RelayURL, set.RelayToken, set.RelayPin, set.RelayFrom, set.RelayFromPeer = l.URL, l.Token, l.Pin, "", ""
+	link := store.RelayLink{URL: l.URL, Token: l.Token, Pin: l.Pin}
+	replaced := false
+	for i, r := range set.Relays {
+		if r.URL == l.URL {
+			set.Relays[i], replaced = link, true
+		}
+	}
+	if !replaced {
+		set.Relays = append(set.Relays, link)
+	}
+	return s.saveRelays(set)
+}
+
+// RemoveRelay removes a mailbox and tells contacts.
+func (s *Service) RemoveRelay(url string) error {
+	set := s.Settings()
+	kept := set.Relays[:0:0]
+	for _, r := range set.Relays {
+		if r.URL != url {
+			kept = append(kept, r)
+		}
+	}
+	set.Relays = kept
+	return s.saveRelays(set)
+}
+
+func (s *Service) saveRelays(set store.Settings) error {
 	if err := s.SaveSettings(set); err != nil {
 		return err
 	}
@@ -51,53 +86,69 @@ func (s *Service) SetRelay(l relay.Link) error {
 	return s.broadcastProfile()
 }
 
-func (s *Service) ownRelay() *wire.Relay {
-	set := s.Settings()
-	if set.RelayURL == "" {
-		return nil
+// ownRelays are the mailboxes contacts should use for this device.
+func (s *Service) ownRelays() []wire.Relay {
+	var out []wire.Relay
+	for _, r := range s.Settings().Relays {
+		out = append(out, wire.Relay{URL: r.URL, Token: r.Token, Pin: r.Pin})
 	}
-	return &wire.Relay{URL: set.RelayURL, Token: set.RelayToken, Pin: set.RelayPin}
+	return out
 }
 
-// learnRelay records a contact's mailbox and, if this device has none,
-// adopts it: two people talking mostly share one relay, and the one who
-// runs it shouldn't have to set up the other's phone. An adopted relay
-// follows the contact it came from when they change it.
-func (s *Service) learnRelay(peerID, name string, r *wire.Relay) {
-	if r == nil || r.URL == "" {
-		return
+// learnRelays records a contact's mailboxes and, if this device has
+// none of its own, adopts them: two people talking mostly share relays,
+// and the one who runs them shouldn't have to set up the other's phone.
+// Adopted relays follow the contact they came from when they change.
+func (s *Service) learnRelays(peerID, name string, rs []wire.Relay) {
+	var valid []store.RelayLink
+	for _, r := range rs {
+		if l, err := relay.ParseLink(r.URL); err != nil || l.URL != r.URL {
+			s.ev.Logf("ignoring relay %q from %s: %v", r.URL, peerID, err)
+			continue
+		}
+		valid = append(valid, store.RelayLink{URL: r.URL, Token: r.Token, Pin: r.Pin})
+		if len(valid) == 8 {
+			break
+		}
 	}
-	if l, err := relay.ParseLink(r.URL); err != nil || l.URL != r.URL {
-		s.ev.Logf("ignoring relay %q from %s: %v", r.URL, peerID, err)
-		return
+	if len(rs) == 0 {
+		return // an older peer, or one without relays: keep what we know
 	}
-	s.st.UpdateContact(peerID, func(c *store.Contact) { c.RelayURL, c.RelayToken, c.RelayPin = r.URL, r.Token, r.Pin })
+	s.st.UpdateContact(peerID, func(c *store.Contact) { c.Relays = valid })
 	set := s.Settings()
-	if set.RelayURL != "" && set.RelayFromPeer != peerID {
+	for _, r := range set.Relays {
+		if r.FromPeer != peerID {
+			return // the user's own relays, or another contact's, stay
+		}
+	}
+	adopted := make([]store.RelayLink, len(valid))
+	for i, r := range valid {
+		r.From, r.FromPeer = name, peerID
+		adopted[i] = r
+	}
+	if sameRelays(set.Relays, adopted) {
 		return
 	}
-	if set.RelayURL == r.URL && set.RelayToken == r.Token && set.RelayPin == r.Pin {
-		return
-	}
-	set.RelayURL, set.RelayToken, set.RelayPin = r.URL, r.Token, r.Pin
-	set.RelayFrom, set.RelayFromPeer = name, peerID
-	if err := s.SaveSettings(set); err != nil {
-		s.ev.Logf("adopt relay: %v", err)
-		return
-	}
-	s.relayChanged()
-	if err := s.broadcastProfile(); err != nil {
-		s.ev.Logf("broadcast profile: %v", err)
+	set.Relays = adopted
+	if err := s.saveRelays(set); err != nil {
+		s.ev.Logf("adopt relays: %v", err)
 	}
 }
 
-// relayChanged restarts the fetch loop's long poll with new settings.
+func sameRelays(a, b []store.RelayLink) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].URL != b[i].URL || a[i].Token != b[i].Token || a[i].Pin != b[i].Pin || a[i].From != b[i].From {
+			return false
+		}
+	}
+	return true
+}
+
+// relayChanged has the fetch loops follow the settings.
 func (s *Service) relayChanged() {
-	s.mu.Lock()
-	if s.relayCancel != nil {
-		s.relayCancel()
-	}
-	s.mu.Unlock()
 	select {
 	case s.relayWake <- struct{}{}:
 	default:
@@ -107,30 +158,56 @@ func (s *Service) relayChanged() {
 // relayable reports whether a frame may travel through a mailbox.
 func relayable(f wire.Frame) bool {
 	switch f.Type {
-	case wire.TMessage, wire.TRead, wire.TDelivered, wire.TProfile, wire.TContactRequest:
+	case wire.TMessage, wire.TRead, wire.TDelivered, wire.TProfile, wire.TContactRequest, wire.TDelete:
 		return true
 	}
 	return false
 }
 
-// relayFor picks the mailbox to leave frames for a peer in: theirs, or
-// this device's own when they haven't said (they likely share it).
-func (s *Service) relayFor(peerID string) *relay.Client {
-	if c, err := s.st.Contact(peerID); err == nil && c.RelayURL != "" {
-		return relay.NewClient(relay.Link{URL: c.RelayURL, Token: c.RelayToken, Pin: c.RelayPin})
+// relaysFor lists where to leave frames for a peer, in order: their
+// relays, then this device's own (they likely share them).
+func (s *Service) relaysFor(peerID string) []*relay.Client {
+	var out []*relay.Client
+	seen := map[string]bool{}
+	add := func(r store.RelayLink) {
+		if !seen[r.URL] {
+			seen[r.URL] = true
+			out = append(out, relay.NewClient(relay.Link{URL: r.URL, Token: r.Token, Pin: r.Pin}))
+		}
 	}
-	if r := s.ownRelay(); r != nil {
-		return relay.NewClient(relay.Link{URL: r.URL, Token: r.Token, Pin: r.Pin})
+	if c, err := s.st.Contact(peerID); err == nil {
+		for _, r := range c.Relays {
+			add(r)
+		}
 	}
-	return nil
+	for _, r := range s.Settings().Relays {
+		add(r)
+	}
+	return out
+}
+
+// deposit leaves a sealed frame in the first of the peer's mailboxes
+// that takes it.
+func (s *Service) deposit(clients []*relay.Client, to peer.ID, sealed []byte) error {
+	var errs []error
+	for _, rc := range clients {
+		ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+		err := rc.Deposit(ctx, to, sealed)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 // relayPending leaves a peer's queued frames in their mailbox after a
 // direct delivery failed. Messages stay queued for direct delivery too
 // (the receiver drops duplicates); receipts and profiles are done.
 func (s *Service) relayPending(peerID string) {
-	rc := s.relayFor(peerID)
-	if rc == nil {
+	clients := s.relaysFor(peerID)
+	if len(clients) == 0 {
 		return
 	}
 	to, err := peer.Decode(peerID)
@@ -154,10 +231,7 @@ func (s *Service) relayPending(peerID string) {
 			s.ev.Logf("seal %s: %v", it.ID, err)
 			continue
 		}
-		ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
-		err = rc.Deposit(ctx, to, sealed)
-		cancel()
-		if err != nil {
+		if err := s.deposit(clients, to, sealed); err != nil {
 			s.ev.Logf("relay %s: %v", it.ID, err)
 			return
 		}
@@ -207,58 +281,69 @@ func (s *Service) sealFrame(to peer.ID, f wire.Frame) ([]byte, error) {
 	return nil, errors.New("frame too large for the relay")
 }
 
-// relayLoop long-polls this device's mailbox while one is set.
+// relayLoop keeps one fetch loop running per mailbox in the settings.
 func (s *Service) relayLoop() {
+	running := map[relay.Link]context.CancelFunc{}
+	for {
+		want := map[relay.Link]bool{}
+		for _, r := range s.Settings().Relays {
+			want[relay.Link{URL: r.URL, Token: r.Token, Pin: r.Pin}] = true
+		}
+		for l, cancel := range running {
+			if !want[l] {
+				cancel()
+				delete(running, l)
+				s.mu.Lock()
+				delete(s.relayStates, l.URL)
+				s.mu.Unlock()
+			}
+		}
+		for l := range want {
+			if _, ok := running[l]; !ok {
+				ctx, cancel := context.WithCancel(s.ctx)
+				running[l] = cancel
+				go s.fetchLoop(ctx, l)
+			}
+		}
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-s.relayWake:
+		}
+	}
+}
+
+// fetchLoop long-polls one mailbox until ctx ends.
+func (s *Service) fetchLoop(ctx context.Context, l relay.Link) {
+	rc := relay.NewClient(l)
 	var ack []string
 	backoff := 5 * time.Second
 	wait := time.Duration(0) // the first check answers at once, for the status
-	for s.ctx.Err() == nil {
-		set := s.Settings()
-		if set.RelayURL == "" {
-			select {
-			case <-s.ctx.Done():
-				return
-			case <-s.relayWake:
-			}
-			continue
-		}
-		ctx, cancel := context.WithCancel(s.ctx)
-		s.mu.Lock()
-		s.relayCancel = cancel
-		s.mu.Unlock()
-		rc := relay.NewClient(relay.Link{URL: set.RelayURL, Token: set.RelayToken, Pin: set.RelayPin})
+	for ctx.Err() == nil {
 		envs, err := rc.Fetch(ctx, s.priv, ack, wait)
-		changed := ctx.Err() != nil
-		cancel()
+		if ctx.Err() != nil {
+			return
+		}
 		wait = relayPoll
-		if changed {
-			wait = 0
-		}
 		s.mu.Lock()
-		s.relayStatus.Checked = time.Now()
-		s.relayStatus.OK = err == nil
-		s.relayStatus.Err = ""
-		if err != nil && !changed {
-			s.relayStatus.Err = err.Error()
+		st := s.relayStates[l.URL]
+		st.Checked, st.OK, st.Err = time.Now(), err == nil, ""
+		if err != nil {
+			st.Err = err.Error()
 		}
+		s.relayStates[l.URL] = st
 		s.mu.Unlock()
 		if s.ev.RelayStatus != nil {
 			s.ev.RelayStatus()
 		}
 		if err != nil {
-			if s.ctx.Err() != nil {
+			s.ev.Logf("relay fetch %s: %v", l.URL, err)
+			select {
+			case <-ctx.Done():
 				return
+			case <-time.After(backoff):
 			}
-			if !changed {
-				s.ev.Logf("relay fetch: %v", err)
-				select {
-				case <-s.ctx.Done():
-					return
-				case <-time.After(backoff):
-				case <-s.relayWake:
-				}
-				backoff = min(2*time.Minute, backoff*2)
-			}
+			backoff = min(2*time.Minute, backoff*2)
 			continue
 		}
 		backoff = 5 * time.Second

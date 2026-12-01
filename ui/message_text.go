@@ -8,7 +8,7 @@ import (
 )
 
 // emojiFamily is the bundled color emoji font.
-const emojiFamily = "Noto Color Emoji"
+const emojiFamily = "Mssg Emoji"
 
 var urlPattern = regexp.MustCompile(`(?i)\b(?:https?://|www\.)[^\s<>"]+[^\s<>".,;:!?)\]}'"]`)
 

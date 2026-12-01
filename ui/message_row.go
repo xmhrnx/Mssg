@@ -106,7 +106,7 @@ func (a *App) bubble(m store.Message, corners giode.Corners) giode.Element {
 	case store.KindFile:
 		return a.fileBubble(m, corners)
 	}
-	if isJumbo(m.Text) {
+	if isJumbo(m.Text) && !m.Deleted {
 		return giode.Stack(giode.Styles{Gap: 2, Align: alignFor(m.Outgoing)},
 			giode.Text(m.Text, giode.Styles{FontSize: 44, FontFamily: emojiFamily}),
 			metaLine(m, false))

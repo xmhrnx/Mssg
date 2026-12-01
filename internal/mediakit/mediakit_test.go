@@ -96,3 +96,14 @@ func TestOrientation(t *testing.T) {
 		t.Fatal("plain JPEG")
 	}
 }
+
+func TestQRRoundTrip(t *testing.T) {
+	img, err := QRImage("mssg://invite?code=7-guitarist-revenge", 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := ReadQR(img)
+	if !ok || got != "mssg://invite?code=7-guitarist-revenge" {
+		t.Fatalf("%q %v", got, ok)
+	}
+}

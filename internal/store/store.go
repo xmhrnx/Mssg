@@ -118,7 +118,20 @@ func (st *Store) Settings() (Settings, error) {
 	if errors.Is(err, ErrNotFound) {
 		return DefaultSettings(), nil
 	}
+	if s.LegacyRelayURL != "" && len(s.Relays) == 0 {
+		s.Relays = []RelayLink{{URL: s.LegacyRelayURL, Token: s.LegacyRelayToken, Pin: s.LegacyRelayPin,
+			From: s.LegacyRelayFrom, FromPeer: s.LegacyRelayFromPeer}}
+	}
+	s.LegacyRelayURL, s.LegacyRelayToken, s.LegacyRelayPin, s.LegacyRelayFrom, s.LegacyRelayFromPeer = "", "", "", "", ""
 	return s, err
+}
+
+// migrateContact moves an earlier version's single relay into Relays.
+func migrateContact(c *Contact) {
+	if c.LegacyRelayURL != "" && len(c.Relays) == 0 {
+		c.Relays = []RelayLink{{URL: c.LegacyRelayURL, Token: c.LegacyRelayToken, Pin: c.LegacyRelayPin}}
+	}
+	c.LegacyRelayURL, c.LegacyRelayToken, c.LegacyRelayPin = "", "", ""
 }
 
 // SaveSettings saves the settings.
@@ -155,6 +168,7 @@ func (st *Store) Contacts() ([]Contact, error) {
 			if err := st.get(b, bContacts, k, &c); err != nil {
 				return err
 			}
+			migrateContact(&c)
 			out = append(out, c)
 			return nil
 		})
@@ -169,6 +183,7 @@ func (st *Store) Contact(peer string) (Contact, error) {
 	err := st.db.View(func(tx *bolt.Tx) error {
 		return st.get(tx.Bucket(bContacts), bContacts, []byte(peer), &c)
 	})
+	migrateContact(&c)
 	return c, err
 }
 
@@ -187,6 +202,7 @@ func (st *Store) UpdateContact(peer string, fn func(*Contact)) (Contact, error) 
 		if err := st.get(b, bContacts, []byte(peer), &c); err != nil {
 			return err
 		}
+		migrateContact(&c)
 		fn(&c)
 		return st.put(tx, b, bContacts, []byte(peer), c)
 	})
@@ -286,6 +302,20 @@ func (st *Store) UpdateMessage(id string, fn func(*Message)) (Message, error) {
 		return st.put(tx, conv, convName(m.Peer), key, m)
 	})
 	return m, err
+}
+
+// DeleteMessage removes a message.
+func (st *Store) DeleteMessage(id string) error {
+	return st.db.Update(func(tx *bolt.Tx) error {
+		conv, key, err := st.locate(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := conv.Delete(key); err != nil {
+			return err
+		}
+		return tx.Bucket(bIndex).Delete([]byte(id))
+	})
 }
 
 // Message returns a message by ID.

@@ -72,6 +72,7 @@ type App struct {
 	voice      *voicePlayer
 
 	relayPrompt *relayPrompt
+	scanner     *qrScanner
 	retry       *giode.ButtonElement
 
 	foreground atomic.Bool
@@ -113,6 +114,7 @@ func (a *App) Attach(g *giode.App) {
 	a.calls = newCallManager(a)
 	a.voice = newVoicePlayer(a)
 	a.relayPrompt = newRelayPrompt(a)
+	a.scanner = newQRScanner(a)
 	a.retry = secondaryButton("Try again", func() {
 		a.phase, a.failure = phaseLoading, ""
 		go a.start()
@@ -134,6 +136,12 @@ func (a *App) start() {
 	ev := messenger.Events{
 		ContactsChanged: func() { a.g.Post(a.reloadContacts) },
 		Message:         func(m store.Message) { a.g.Post(func() { a.onMessage(m) }) },
+		MessageDeleted: func(peer, id string) {
+			a.g.Post(func() {
+				a.chat.onDeleted(peer, id)
+				a.reloadContacts()
+			})
+		},
 		Presence: func(peer string, on bool) {
 			a.g.Post(func() { a.online[peer] = on })
 		},
@@ -349,7 +357,8 @@ func (a *App) openChat(peer string) {
 func (a *App) OnBackground() {
 	a.foreground.Store(false)
 	a.g.Post(func() {
-		a.chat.composer.recorder.cancel()
+		// A recording carries on: the microphone permission prompt and
+		// switching apps briefly background the app.
 		a.voice.stop()
 		if a.svc != nil {
 			a.svc.SetActiveChat("")
@@ -424,5 +433,5 @@ func (a *App) readyView() giode.Element {
 		page = a.chats.view()
 	}
 	return giode.Box(giode.Styles{Width: -1, Height: -1},
-		page, a.addContact.view(), a.viewer.view(), a.calls.view(), a.relayPrompt.view())
+		page, a.addContact.view(), a.viewer.view(), a.calls.view(), a.relayPrompt.view(), a.scanner.view())
 }

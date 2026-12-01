@@ -2,11 +2,13 @@ package ui
 
 import (
 	"context"
+	"image"
 	"strings"
 	"time"
 
 	"github.com/xmhrnx/giode"
 
+	"github.com/xmhrnx/mssg/internal/mediakit"
 	"github.com/xmhrnx/mssg/internal/store"
 )
 
@@ -37,6 +39,7 @@ type addContactSheet struct {
 
 	// Sharing this device's code.
 	gen     int // numbers invites, so a withdrawn one's results are dropped
+	qr      image.Image
 	state   inviteState
 	code    string
 	err     string
@@ -48,6 +51,7 @@ type addContactSheet struct {
 	openNew *giode.ButtonElement
 
 	// Entering someone's code.
+	scan     *giode.ButtonElement
 	input    *giode.InputElement
 	connect  *giode.ButtonElement
 	enterErr string
@@ -55,11 +59,9 @@ type addContactSheet struct {
 
 func newAddContactSheet(a *App) *addContactSheet {
 	s := &addContactSheet{a: a}
-	s.mode = giode.Input.Segmented("Share my code", "Enter a code").OnChange(func(i int) {
+	s.mode = giode.Input.Segmented("My code", "Scan or type").OnChange(func(i int) {
 		if i == 0 {
 			s.startInvite()
-		} else {
-			s.input.Focus()
 		}
 	})
 	s.mode.Styles(giode.Styles{Width: -1})
@@ -68,7 +70,7 @@ func newAddContactSheet(a *App) *addContactSheet {
 		a.toasts.Show(giode.ToastSuccess, "Code copied")
 	}).Icon(icon("copy", 18, "theme.text"))
 	s.share = primaryButton("Share", func() {
-		msg := "Add me on Mssg, the private peer-to-peer messenger. My one-time code: " + s.code
+		msg := "Add me on Mssg, the private messenger: open " + inviteURL(s.code) + " or type the code " + s.code + " in the app (Add contact > Scan or type)."
 		go func() {
 			if err := a.g.Share(context.Background(), giode.ShareText{Text: msg, Subject: "My Mssg code"}); err != nil && !isCanceled(err) {
 				a.g.Post(func() { a.toastError(err) })
@@ -80,6 +82,9 @@ func newAddContactSheet(a *App) *addContactSheet {
 		s.hide()
 		a.openChat(s.friend.PeerID)
 	})
+	s.scan = primaryButton("Scan their QR code", func() {
+		a.scanner.show("Scan your contact's code", a.handleLink)
+	}).Icon(icon("camera", 18, "#FFFFFF"))
 	s.input = textField("e.g. 7-guitarist-revenge").Submit(func(string) { s.redeem() })
 	s.input.Autocorrect(false)
 	s.connect = primaryButton("Connect", s.redeem)
@@ -95,7 +100,6 @@ func (s *addContactSheet) show(m addMode) {
 		s.startInvite()
 	} else {
 		s.input.SetText("")
-		s.input.Focus()
 	}
 }
 
@@ -113,7 +117,7 @@ func (s *addContactSheet) startInvite() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	s.cancel = cancel
-	s.state, s.code, s.err = inviteOpening, "", ""
+	s.state, s.code, s.err, s.qr = inviteOpening, "", "", nil
 	s.gen++
 	gen := s.gen
 	// post applies a result only if it's for the invite still showing.
@@ -130,7 +134,8 @@ func (s *addContactSheet) startInvite() {
 			post(func() { s.state, s.err = inviteFailed, friendly(err) })
 			return
 		}
-		post(func() { s.state, s.code = inviteWaiting, offer.Code })
+		qr, _ := mediakit.QRImage(inviteURL(offer.Code), 720)
+		post(func() { s.state, s.code, s.qr = inviteWaiting, offer.Code, qr })
 		err = <-offer.Done
 		post(func() {
 			if s.state == inviteDone {
@@ -153,6 +158,14 @@ func (s *addContactSheet) redeemed(c store.Contact) {
 		s.cancel()
 		s.cancel = nil
 	}
+}
+
+// redeemCode adds a contact from a code scanned or opened as a link.
+func (s *addContactSheet) redeemCode(code string) {
+	s.open = true
+	s.mode.SetSelected(int(addModeEnter))
+	s.input.SetText(code)
+	s.redeem()
 }
 
 func (s *addContactSheet) redeem() {
@@ -234,9 +247,16 @@ func (s *addContactSheet) shareView() giode.Element {
 	if s.state == inviteReceived {
 		status = "Code received. Connecting your devices…"
 	}
-	return giode.Stack(giode.Styles{Width: -1, Gap: 18, Align: giode.AlignCenter},
-		giode.Text("Read this code to your friend or send it to them. It works once and only introduces your devices.",
+	var qr giode.Element = giode.Box(giode.Styles{Width: 232, Height: 232})
+	if s.qr != nil {
+		qr = giode.Box(giode.Styles{Padding: giode.UniformInset(14), Background: "#FFFFFF", BorderRadius: 20,
+			BoxShadow: giode.BoxShadow{Y: 6, Blur: 20, Color: "#00000033"}},
+			giode.Image(s.qr, giode.Styles{Width: 204, Height: 204, Fit: giode.FitContain}))
+	}
+	return giode.Stack(giode.Styles{Width: -1, Gap: 16, Align: giode.AlignCenter},
+		giode.Text("Let your friend scan this with their phone's camera, or with Mssg (Add contact > Scan or type). Far apart? Send it with Share, or read them the words.",
 			giode.Styles{FontSize: fsSmall + 1, Color: "theme.muted", TextAlign: giode.TextAlignCenter, LineHeight: 20}),
+		qr,
 		codeView(s.code),
 		giode.Row(giode.Styles{Gap: 8, Align: giode.AlignCenter},
 			giode.Spinner(giode.Styles{Width: 14, Color: "theme.muted"}),
@@ -264,8 +284,11 @@ func codeView(code string) giode.Element {
 
 func (s *addContactSheet) enterView() giode.Element {
 	items := []giode.Element{
-		giode.Text("Type the code your friend is showing. It's a number and two words.",
-			giode.Styles{FontSize: fsSmall + 1, Color: "theme.muted", LineHeight: 20}),
+		s.scan,
+		giode.Row(giode.Styles{Width: -1, Gap: 10, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
+			giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline})),
+			text("or type the code", fsSmall, "theme.muted"),
+			giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline}))),
 		s.input,
 	}
 	if s.enterErr != "" {

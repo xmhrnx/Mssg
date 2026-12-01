@@ -69,11 +69,25 @@ type Contact struct {
 	// Nickname is what this user calls the contact ("Mom"), shown in
 	// place of the name the contact chose.
 	Nickname string `json:"nickname,omitempty"`
-	// RelayURL and RelayToken are the contact's mailbox, used when they
-	// can't be reached directly.
-	RelayURL   string `json:"relayURL,omitempty"`
-	RelayToken string `json:"relayToken,omitempty"`
-	RelayPin   string `json:"relayPin,omitempty"`
+	// Relays are the contact's mailboxes, tried in order when they can't
+	// be reached directly.
+	Relays []RelayLink `json:"relays,omitempty"`
+
+	// The single relay of earlier versions, moved into Relays on read.
+	LegacyRelayURL   string `json:"relayURL,omitempty"`
+	LegacyRelayToken string `json:"relayToken,omitempty"`
+	LegacyRelayPin   string `json:"relayPin,omitempty"`
+}
+
+// RelayLink is a mailbox relay.
+type RelayLink struct {
+	URL   string `json:"url"`
+	Token string `json:"token,omitempty"`
+	Pin   string `json:"pin,omitempty"`
+	// From and FromPeer name the contact a relay was adopted from;
+	// empty for one the user added.
+	From     string `json:"from,omitempty"`
+	FromPeer string `json:"fromPeer,omitempty"`
 }
 
 // Attachment describes a file sent with a message.
@@ -116,6 +130,9 @@ type Message struct {
 	// Unsent marks an outgoing message that reached neither the contact
 	// nor their mailbox yet; it's retried until one confirms it.
 	Unsent bool `json:"unsent,omitempty"`
+	// Deleted marks a message its sender deleted for everyone: only
+	// a note that it was there remains.
+	Deleted bool `json:"deleted,omitempty"`
 	// Rev increases on every local change, for the UI's row cache.
 	Rev int `json:"-"`
 }
@@ -130,15 +147,16 @@ type Settings struct {
 	STUN             []string `json:"stun,omitempty"`
 	RelayOnlyCalls   bool     `json:"relayOnlyCalls"`
 	NotifyOnMessages bool     `json:"notify"`
-	// RelayURL and RelayToken are this device's mailbox: where contacts
-	// leave messages while it's off. Shared with contacts.
-	RelayURL   string `json:"relayURL,omitempty"`
-	RelayToken string `json:"relayToken,omitempty"`
-	RelayPin   string `json:"relayPin,omitempty"`
-	// RelayFrom names the contact whose relay was adopted, when the user
-	// didn't set one.
-	RelayFrom     string `json:"relayFrom,omitempty"`
-	RelayFromPeer string `json:"relayFromPeer,omitempty"`
+	// Relays are this device's mailboxes, where contacts leave messages
+	// while it's off; it reads all of them. Shared with contacts.
+	Relays []RelayLink `json:"relays,omitempty"`
+
+	// The single relay of earlier versions, moved into Relays on read.
+	LegacyRelayURL      string `json:"relayURL,omitempty"`
+	LegacyRelayToken    string `json:"relayToken,omitempty"`
+	LegacyRelayPin      string `json:"relayPin,omitempty"`
+	LegacyRelayFrom     string `json:"relayFrom,omitempty"`
+	LegacyRelayFromPeer string `json:"relayFromPeer,omitempty"`
 }
 
 // DefaultSettings are used until the user changes something.

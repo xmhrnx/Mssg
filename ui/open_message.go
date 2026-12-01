@@ -20,6 +20,10 @@ func (a *App) openMessage(id string) {
 		return
 	}
 	if m.Attachment == nil {
+		// Text: a tap offers what can be done with it, as a long press does.
+		if m.Kind != store.KindCall {
+			a.chat.actions.show(id)
+		}
 		return
 	}
 	if needsDownload(m) {

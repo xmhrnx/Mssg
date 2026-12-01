@@ -29,6 +29,9 @@ func newAttachSheet(a *App) *attachSheet {
 		{"camera", "Camera", "Take a photo now", giode.Linear(135, "#22D3EE", "#4F7BFF"), s.takePhoto},
 		{"sparkles", "GIF", "Send an animated GIF", giode.Linear(135, "#FF7A59", "#FF5470"), s.pickGIF},
 		{"file", "File", "Documents, or photos at full quality", giode.Linear(135, "#2DD4A4", "#22C3EE"), s.pickFiles},
+		{"mic", "Voice message", "Record and send your voice", giode.Linear(135, "#FF5CA8", "#7C5CFF"), func(peer string) {
+			s.a.g.Post(func() { s.a.chat.composer.recorder.start(peer) })
+		}},
 	}
 	for _, o := range opts {
 		o := o

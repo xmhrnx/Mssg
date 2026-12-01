@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -130,15 +131,85 @@ func (s *Service) SendCall(ctx context.Context, peerID string, c wire.Call) erro
 	return s.sendNow(ctx, peerID, wire.Frame{Type: wire.TCall, Call: &c})
 }
 
-// DeleteMessage removes a message, and its file, from this device.
-func (s *Service) DeleteMessage(id string) error {
+// DeleteForMe removes a message, and its file, from this device.
+func (s *Service) DeleteForMe(id string) error {
+	m, err := s.st.Message(id)
+	if err != nil {
+		return err
+	}
+	if err := s.st.DeleteMessage(id); err != nil {
+		return err
+	}
+	s.st.Dequeue("msg:" + id)
+	s.removeAttachment(id)
+	if s.ev.MessageDeleted != nil {
+		s.ev.MessageDeleted(m.Peer, id)
+	}
+	s.emitContacts()
+	return nil
+}
+
+// DeleteForEveryone withdraws a message this device sent: it's removed
+// from the contact's phone too (through the mailbox if they're off),
+// leaving a note on both that it was deleted.
+func (s *Service) DeleteForEveryone(id string) error {
+	m, err := s.st.Message(id)
+	if err != nil {
+		return err
+	}
+	if !m.Outgoing || m.Kind == store.KindCall {
+		return errors.New("only your own messages can be deleted for everyone")
+	}
+	s.st.Dequeue("msg:" + id)
+	s.tombstone(id)
+	s.queue("delete:"+id, m.Peer, wire.Frame{Type: wire.TDelete, IDs: []string{id}})
+	return nil
+}
+
+// tombstone empties a message, keeping a note that it was deleted.
+func (s *Service) tombstone(id string) {
 	m, err := s.st.UpdateMessage(id, func(m *store.Message) {
-		m.Kind, m.Text, m.Attachment, m.Call = store.KindText, "", nil, nil
+		m.Deleted, m.Unsent = true, false
+		m.Kind, m.Text, m.Attachment = store.KindText, "", nil
 	})
 	if err == nil {
-		s.st.Dequeue("msg:" + id)
 		s.removeAttachment(id)
 		s.emitMessage(m)
+		s.emitContacts()
 	}
-	return err
+}
+
+// withdrawn handles a contact deleting their messages for everyone.
+func (s *Service) withdrawn(from string, ids []string) {
+	for _, id := range ids {
+		if m, err := s.st.Message(id); err == nil && m.Peer == from && !m.Outgoing {
+			s.tombstone(id)
+		}
+	}
+}
+
+// ClearConversation deletes every message with a contact, and the
+// files, from this device.
+func (s *Service) ClearConversation(peerID string) error {
+	for {
+		page, err := s.st.Messages(peerID, 0, 500)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, m := range page {
+			if err := s.st.DeleteMessage(m.ID); err != nil {
+				return err
+			}
+			s.st.Dequeue("msg:" + m.ID)
+			s.removeAttachment(m.ID)
+		}
+	}
+	if s.ev.MessageDeleted != nil {
+		s.ev.MessageDeleted(peerID, "")
+	}
+	s.emitContacts()
+	return nil
 }

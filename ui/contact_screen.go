@@ -23,6 +23,12 @@ type contactScreen struct {
 	scroll  *giode.ScrollElement
 	rename  *renameDialog
 	edit    *giode.ButtonElement
+
+	clear        *giode.ButtonElement
+	confirmClear bool
+	clearDialog  *giode.DialogElement
+	clearYes     *giode.ButtonElement
+	clearNo      *giode.ButtonElement
 }
 
 func newContactScreen(a *App) *contactScreen {
@@ -30,6 +36,29 @@ func newContactScreen(a *App) *contactScreen {
 	s.back = iconButton("arrow-left", 22, "Back", a.back)
 	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, FlexGrow: 1})
 	s.rename = newRenameDialog(a)
+	s.clear = giode.Button("Clear conversation", giode.Styles{Color: "theme.text", BorderColor: "theme.border", BorderRadius: 14, Width: -1, Padding: giode.SymmetricInset(20, 13)}).
+		Variant(giode.VariantOutlined).Icon(icon("message-circle", 18, "theme.text")).OnClick(func() { s.confirmClear = true })
+	s.clearYes = giode.Button("Clear", giode.Styles{Background: "theme.danger", Color: "#FFFFFF", BorderRadius: 12}).OnClick(func() {
+		s.confirmClear = false
+		peer := s.peer
+		go func() {
+			err := a.svc.ClearConversation(peer)
+			a.g.Post(func() {
+				if err != nil {
+					a.toastError(err)
+					return
+				}
+				a.toasts.Show(giode.ToastSuccess, "Conversation cleared")
+			})
+		}()
+	})
+	s.clearNo = giode.Button("Cancel", giode.Styles{Color: "theme.text", BorderRadius: 12}).Variant(giode.VariantGhost).OnClick(func() { s.confirmClear = false })
+	s.clearDialog = giode.Dialog(&s.confirmClear, func() giode.Element {
+		return giode.Stack(giode.Styles{Gap: 14, MaxWidth: 340},
+			text("Clear this conversation?", fsTitle, "theme.text", giode.FontWeightSemiBold),
+			text("Every message and file in it is deleted from this phone. Their copy stays.", fsSmall+1, "theme.muted"),
+			giode.Row(giode.Styles{Gap: 8, Justify: giode.JustifyEnd, Width: -1}, s.clearNo, s.clearYes))
+	}, giode.Styles{Background: "theme.surface", BorderRadius: 18})
 	s.edit = giode.Button("Rename", giode.Styles{Color: "theme.primary", BorderRadius: 10, FontSize: fsSmall, Padding: giode.SymmetricInset(10, 4)}).
 		Variant(giode.VariantGhost).Icon(icon("user", 14, "theme.primary")).OnClick(func() { s.rename.show(s.peer) })
 	tile := func(ic, label string, fn func()) *giode.IconButtonElement {
@@ -108,6 +137,7 @@ func (s *contactScreen) content() giode.Element {
 		section("CONTACT",
 			settingRow("Mute notifications", "", s.mute),
 			settingRow("ID", groupID(c.PeerID), nil)),
+		s.clear,
 		s.remove,
 	)
 	return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
@@ -119,6 +149,7 @@ func (s *contactScreen) view() giode.Element {
 		s.scroll,
 		s.dialog,
 		s.rename.view(),
+		s.clearDialog,
 	)
 }
 

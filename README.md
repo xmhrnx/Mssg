@@ -3,8 +3,9 @@
 A decentralized, end-to-end encrypted messenger for Android and iOS (and desktops), written
 in Go with [Giode](https://github.com/xmhrnx/giode). No servers, no accounts, no phone numbers.
 
-- **Meet once with a code.** One person shares a short [magic wormhole](https://magic-wormhole.readthedocs.io)
-  code (`7-guitarist-revenge`); the other types it. The PAKE-encrypted wormhole carries each
+- **Meet once with a QR code.** One person shows a QR code; the other scans it, in the app
+  or with the phone's camera (or types the short [magic wormhole](https://magic-wormhole.readthedocs.io)
+  code under it, `7-guitarist-revenge`). The PAKE-encrypted wormhole carries each
   device's public key and addresses, and is never used again.
 - **Then talk directly.** Messages, files, voice and video calls go peer to peer over
   [libp2p](https://libp2p.io), found through the public IPFS DHT, through NATs with hole
@@ -74,6 +75,11 @@ cmd/mssg-relay/         the relay server
 deploy/                 systemd unit and Dockerfile for the relay
 ui/                     Giode interface, one component per file
 ```
+
+## iPhone
+
+See [docs/ios.md](docs/ios.md): GitHub's Mac runners build the app and upload it to
+TestFlight.
 
 ## Building
 

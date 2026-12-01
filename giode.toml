@@ -1,8 +1,8 @@
 [app]
 name = "Mssg"
 id = "app.mssg.messenger"
-version = "1.1.0"
-build = 2
+version = "1.2.0"
+build = 3
 icon = "assets/icon.png"
 splash_color = "#0B0D12"
 splash_color_light = "#F5F6FA"
@@ -25,6 +25,9 @@ icon_background = "#6A6CFF"
 icon_monochrome = "assets/android-monochrome.png"
 manifest = '<uses-feature android:name="android.hardware.camera" android:required="false"/>'
 
+[ios]
+min_os = 15
+
 [ios.usage]
 camera = "To make video calls and take photos to send."
 microphone = "To make calls and record voice messages."
@@ -34,5 +37,5 @@ local_network = "To reach your contacts directly on the same Wi-Fi."
 [ios.plist]
 UIFileSharingEnabled = true
 LSSupportsOpeningDocumentsInPlace = true
-UIBackgroundModes = ["voip", "audio"]
+UIBackgroundModes = ["audio"]
 NSBonjourServices = ["_p2p._udp"]

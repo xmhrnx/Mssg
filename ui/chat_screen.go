@@ -168,6 +168,25 @@ func (s *chatScreen) reindex() {
 	s.dirty = true
 }
 
+// onDeleted drops a deleted message (id "": all of them) from the open
+// conversation.
+func (s *chatScreen) onDeleted(peer, id string) {
+	if peer != s.peer {
+		return
+	}
+	if id == "" {
+		s.msgs, s.hasOlder = nil, false
+		s.reindex()
+		return
+	}
+	i, ok := s.index[id]
+	if !ok {
+		return
+	}
+	s.msgs = append(s.msgs[:i:i], s.msgs[i+1:]...)
+	s.reindex()
+}
+
 // onMessage merges a new or changed message into the open conversation.
 func (s *chatScreen) onMessage(m store.Message) {
 	if m.Peer != s.peer {

@@ -32,10 +32,12 @@ const InviteProtocol = "/mssg/invite/1.0.0"
 type Events struct {
 	ContactsChanged func()
 	// Message reports a new or changed message.
-	Message  func(m store.Message)
-	Presence func(peer string, online bool)
-	Typing   func(peer string)
-	Call     func(peer string, c wire.Call)
+	Message func(m store.Message)
+	// MessageDeleted reports a message removed from this device.
+	MessageDeleted func(peer, id string)
+	Presence       func(peer string, online bool)
+	Typing         func(peer string)
+	Call           func(peer string, c wire.Call)
 	// InviteRedeemed reports a contact who redeemed this device's code.
 	InviteRedeemed func(c store.Contact)
 	// Incoming reports a message from a contact, for notifications.
@@ -81,9 +83,8 @@ type Service struct {
 	refresh chan struct{}
 	reached []string // contacts reached since the presence loop last looked
 
-	relayCancel context.CancelFunc
 	relayWake   chan struct{}
-	relayStatus RelayStatus
+	relayStates map[string]RelayState
 	closeOnce   sync.Once
 }
 
@@ -102,20 +103,21 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{
-		st:        opt.Store,
-		ev:        opt.Events,
-		attDir:    filepath.Join(opt.DataDir, "attachments"),
-		contacts:  map[peer.ID]bool{},
-		profile:   prof,
-		settings:  set,
-		delivery:  map[string]bool{},
-		backoff:   map[string]time.Time{},
-		downloads: map[string]bool{},
-		typingAt:  map[string]time.Time{},
-		kick:      make(chan struct{}, 1),
-		refresh:   make(chan struct{}, 1),
-		relayWake: make(chan struct{}, 1),
-		priv:      priv,
+		st:          opt.Store,
+		ev:          opt.Events,
+		attDir:      filepath.Join(opt.DataDir, "attachments"),
+		contacts:    map[peer.ID]bool{},
+		profile:     prof,
+		settings:    set,
+		delivery:    map[string]bool{},
+		backoff:     map[string]time.Time{},
+		downloads:   map[string]bool{},
+		typingAt:    map[string]time.Time{},
+		kick:        make(chan struct{}, 1),
+		refresh:     make(chan struct{}, 1),
+		relayWake:   make(chan struct{}, 1),
+		relayStates: map[string]RelayState{},
+		priv:        priv,
 	}
 	if s.ev.Logf == nil {
 		s.ev.Logf = func(string, ...any) {}
@@ -263,7 +265,7 @@ func (s *Service) broadcastProfile() error {
 
 func (s *Service) wireProfile() *wire.Profile {
 	p := s.Profile()
-	return &wire.Profile{Name: p.Name, Avatar: p.Avatar, Rev: p.Rev, Relay: s.ownRelay()}
+	return &wire.Profile{Name: p.Name, Avatar: p.Avatar, Rev: p.Rev, Relays: s.ownRelays()}
 }
 
 func (s *Service) isContact(p peer.ID) bool {
