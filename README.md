@@ -76,11 +76,6 @@ deploy/                 systemd unit and Dockerfile for the relay
 ui/                     Giode interface, one component per file
 ```
 
-## iPhone
-
-See [docs/ios.md](docs/ios.md): GitHub's Mac runners build the app and upload it to
-TestFlight.
-
 ## Building
 
 You need Go 1.26 and the [Giode CLI](https://github.com/xmhrnx/giode-cli)
@@ -109,7 +104,7 @@ without the system picker.
 
 ## Limits worth knowing
 
-- **Offline delivery needs a mailbox relay** you run ([docs/relay.md](docs/relay.md)): it holds
+- **Offline delivery needs a mailbox relay** you run: it holds
   sealed text messages, file records (never the files) and receipts for phones that are off.
   Without one, both devices must be online at the same time for a message to move. With the app
   fully closed nothing runs, so mail arrives when it's opened; on Android *Stay online in the

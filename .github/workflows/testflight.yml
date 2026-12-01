@@ -1,14 +1,3 @@
-# Builds the iPhone app on a Mac runner and uploads it to TestFlight.
-# Runs from the Actions tab ("Run workflow") and on version tags (v1.2.0).
-#
-# Repository secrets (Settings > Secrets and variables > Actions):
-#   IOS_CERT_BASE64     the Apple Distribution certificate (.p12), base64
-#   IOS_CERT_PASS       the .p12's password
-#   IOS_PROFILE_BASE64  the App Store provisioning profile for app.mssg.messenger, base64
-#   IOS_TEAM_ID         your Apple team ID (10 characters)
-#   ASC_KEY_ID          App Store Connect API key ID
-#   ASC_ISSUER_ID       App Store Connect API issuer ID
-#   ASC_KEY_P8_BASE64   the API key's .p8 file, base64
 name: TestFlight
 
 on:
