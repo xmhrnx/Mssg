@@ -85,7 +85,9 @@ func ParseLink(s string) (Link, error) {
 	if err != nil || u.Host == "" {
 		return Link{}, errors.New("a relay link looks like https://1.2.3.4:8443#t=…&p=…")
 	}
-	if u.Scheme != "https" && u.Scheme != "http" {
+	// Plain http would send the access token in the clear; it's only
+	// allowed to this machine, for testing.
+	if u.Scheme != "https" && !(u.Scheme == "http" && isLocal(u.Hostname())) {
 		return Link{}, fmt.Errorf("relay links start with https://")
 	}
 	frag, _ := url.ParseQuery(u.Fragment)
@@ -93,6 +95,10 @@ func ParseLink(s string) (Link, error) {
 	u.Fragment, u.RawFragment = "", ""
 	l.URL = strings.TrimRight(u.String(), "/")
 	return l, nil
+}
+
+func isLocal(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 // Fingerprint is a certificate's pin: the first 128 bits of its SHA-256.

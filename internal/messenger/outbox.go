@@ -102,14 +102,16 @@ func (s *Service) deliverTo(peerID string) {
 		reply, err := s.exchange(ctx, id, f)
 		cancel()
 		if err != nil && reply.Type == wire.TError {
-			s.st.Dequeue(it.ID)
-			s.refused(peerID, f, reply.Error)
+			if ok, _ := s.st.UpdateQueued(it, nil); ok {
+				s.refused(peerID, f, reply.Error)
+			}
 			continue
 		}
 		if err != nil {
 			s.ev.Logf("deliver to %s: %v", id.ShortString(), err)
-			it.Attempts++
-			s.st.Enqueue(it)
+			next := it
+			next.Attempts++
+			s.st.UpdateQueued(it, &next)
 			delay := min(5*time.Minute, time.Duration(1<<min(it.Attempts, 6))*5*time.Second)
 			s.mu.Lock()
 			s.backoff[peerID] = time.Now().Add(delay)
@@ -118,7 +120,9 @@ func (s *Service) deliverTo(peerID string) {
 			s.markUnsent(peerID)
 			return
 		}
-		s.st.Dequeue(it.ID)
+		// Delivered even if the item changed meanwhile: what arrived
+		// is what was sent. A newer frame under the same ID stays queued.
+		s.st.UpdateQueued(it, nil)
 		s.delivered(peerID, f, reply)
 	}
 }

@@ -130,13 +130,14 @@ func (s *Service) SendCall(ctx context.Context, peerID string, c wire.Call) erro
 	return s.sendNow(ctx, peerID, wire.Frame{Type: wire.TCall, Call: &c})
 }
 
-// DeleteMessage removes a message from this device.
+// DeleteMessage removes a message, and its file, from this device.
 func (s *Service) DeleteMessage(id string) error {
 	m, err := s.st.UpdateMessage(id, func(m *store.Message) {
 		m.Kind, m.Text, m.Attachment, m.Call = store.KindText, "", nil, nil
 	})
 	if err == nil {
 		s.st.Dequeue("msg:" + id)
+		s.removeAttachment(id)
 		s.emitMessage(m)
 	}
 	return err

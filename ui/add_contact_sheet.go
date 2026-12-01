@@ -36,6 +36,7 @@ type addContactSheet struct {
 	mode  *giode.SegmentedElement
 
 	// Sharing this device's code.
+	gen     int // numbers invites, so a withdrawn one's results are dropped
 	state   inviteState
 	code    string
 	err     string
@@ -113,15 +114,25 @@ func (s *addContactSheet) startInvite() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	s.cancel = cancel
 	s.state, s.code, s.err = inviteOpening, "", ""
+	s.gen++
+	gen := s.gen
+	// post applies a result only if it's for the invite still showing.
+	post := func(fn func()) {
+		s.a.g.Post(func() {
+			if gen == s.gen {
+				fn()
+			}
+		})
+	}
 	go func() {
 		offer, err := s.a.svc.CreateInvite(ctx)
 		if err != nil {
-			s.a.g.Post(func() { s.state, s.err = inviteFailed, friendly(err) })
+			post(func() { s.state, s.err = inviteFailed, friendly(err) })
 			return
 		}
-		s.a.g.Post(func() { s.state, s.code = inviteWaiting, offer.Code })
+		post(func() { s.state, s.code = inviteWaiting, offer.Code })
 		err = <-offer.Done
-		s.a.g.Post(func() {
+		post(func() {
 			if s.state == inviteDone {
 				return
 			}
@@ -190,6 +201,7 @@ func (s *addContactSheet) view() giode.Element {
 		s.cancel()
 		s.cancel = nil
 		s.state = inviteIdle
+		s.gen++
 	}
 	return s.sheet
 }

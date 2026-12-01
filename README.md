@@ -118,3 +118,9 @@ without the system picker.
   service.
 - The wormhole step uses the public mailbox server `relay.magic-wormhole.io` only to swap the
   two cards, PAKE-encrypted; it can't read them.
+
+## Credits
+
+Inter (SIL Open Font License), Noto Color Emoji (SIL Open Font License), Lucide icons (ISC);
+licenses in `assets/`. Emoji come from the bundled Noto Color Emoji, so they look the same,
+and work, on every phone.

@@ -178,3 +178,31 @@ func TestPinnedTLS(t *testing.T) {
 		t.Fatal("self-made certificate accepted without a pin")
 	}
 }
+
+func TestMailboxCapDropsOldestOnly(t *testing.T) {
+	srv, err := NewServer(filepath.Join(t.TempDir(), "relay.db"), ServerOptions{MaxPerMailbox: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	alice, _ := testKey(t)
+	bob, bobID := testKey(t)
+	c := &Client{URL: ts.URL}
+	for _, s := range []string{"1", "2", "3", "4", "5"} {
+		sealed, _ := Seal(alice, bobID, []byte(s))
+		if err := c.Deposit(context.Background(), bobID, sealed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	envs, _ := c.Fetch(context.Background(), bob, nil, 0)
+	got := ""
+	for _, e := range envs {
+		_, f, _ := Open(bob, e.Data)
+		got += string(f)
+	}
+	if got != "345" {
+		t.Fatalf("kept %q", got)
+	}
+}

@@ -143,10 +143,8 @@ func publicURL(addr, host string, plain bool) string {
 	if host == "" {
 		host = "YOUR-SERVER"
 	}
+	// Behind a proxy (-plain) the proxy speaks https to the apps.
 	scheme := "https"
-	if plain {
-		scheme = "http"
-	}
 	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
 		return scheme + "://" + host
 	}

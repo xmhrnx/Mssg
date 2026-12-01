@@ -1,8 +1,8 @@
 package messenger
 
 import (
-	"bytes"
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -33,6 +33,10 @@ type FileMeta struct {
 	Waveform   []byte
 	// Kind overrides the kind guessed from the MIME type.
 	Kind store.Kind
+	// Thumb, Width and Height describe a video's poster, made by the
+	// caller (it takes the platform's player).
+	Thumb         []byte
+	Width, Height int
 	// Photo sends a JPEG as a photo: upright, scaled down and without
 	// its metadata (location, camera). Files sent as files stay as they
 	// are.
@@ -88,6 +92,9 @@ func (s *Service) SendFile(peerID string, r io.Reader, meta FileMeta) (store.Mes
 		DurationMs: meta.DurationMs, Waveform: meta.Waveform,
 		Path: path, Received: n, State: store.TransferDone,
 	}
+	if len(meta.Thumb) > 0 {
+		a.Thumb, a.Width, a.Height = meta.Thumb, meta.Width, meta.Height
+	}
 	if kind == store.KindImage || kind == store.KindGIF {
 		if pf, err := os.Open(path); err == nil {
 			a.Width, a.Height, a.Thumb, _ = mediakit.Preview(pf)
@@ -105,6 +112,16 @@ func (s *Service) SendFile(peerID string, r io.Reader, meta FileMeta) (store.Mes
 	s.emitContacts()
 	s.queue("msg:"+m.ID, m.Peer, wire.Frame{Type: wire.TMessage, Message: toWire(m)})
 	return m, nil
+}
+
+// removeAttachment deletes a message's file from this device.
+func (s *Service) removeAttachment(id string) {
+	if id == "" || strings.ContainsAny(id, `/\.`) {
+		return
+	}
+	if err := os.RemoveAll(filepath.Join(s.attDir, id)); err != nil {
+		s.ev.Logf("remove attachment %s: %v", id, err)
+	}
 }
 
 func safeName(name string) string {

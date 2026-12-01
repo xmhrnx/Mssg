@@ -332,10 +332,29 @@ func (s *Service) SetNickname(peerID, nickname string) error {
 	return err
 }
 
-// DeleteContact removes a contact and the conversation.
+// DeleteContact removes a contact, the conversation and its files.
 func (s *Service) DeleteContact(peerID string) error {
+	var files []string
+	for before := uint64(0); ; {
+		page, err := s.st.Messages(peerID, before, 500)
+		if err != nil {
+			return err
+		}
+		for _, m := range page {
+			if m.Attachment != nil {
+				files = append(files, m.ID)
+			}
+		}
+		if len(page) < 500 {
+			break
+		}
+		before = page[0].Seq
+	}
 	if err := s.st.DeleteContact(peerID); err != nil {
 		return err
+	}
+	for _, id := range files {
+		s.removeAttachment(id)
 	}
 	if id, err := peer.Decode(peerID); err == nil {
 		s.mu.Lock()
@@ -356,7 +375,7 @@ func (s *Service) SetActiveChat(peerID string) {
 	s.active = peerID
 	s.mu.Unlock()
 	if peerID != "" {
-		s.MarkRead(peerID)
+		go s.MarkRead(peerID) // database writes: off the caller's goroutine
 	}
 }
 

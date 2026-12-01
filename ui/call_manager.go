@@ -41,6 +41,9 @@ type callManager struct {
 	status   string
 	started  time.Time
 	gen      int
+	// live mirrors gen for the setup goroutines, which must not touch
+	// gen itself: a call ended during setup is closed, not rung.
+	live atomic.Int64
 
 	call    atomic.Pointer[rtc.Call]
 	cam     *camera.Camera
@@ -140,6 +143,28 @@ func (m *callManager) newRTC(ctx context.Context, gen int) (*rtc.Call, error) {
 	return c, nil
 }
 
+// bump starts a new generation: anything still running for the last
+// call is stale.
+func (m *callManager) bump() {
+	m.gen++
+	m.live.Store(int64(m.gen))
+}
+
+// adopt makes c the current call, unless the call it was made for has
+// ended meanwhile; then it closes c and reports false.
+func (m *callManager) adopt(gen int, c *rtc.Call) bool {
+	m.call.Store(c)
+	if m.live.Load() == int64(gen) {
+		return true
+	}
+	if m.call.CompareAndSwap(c, nil) {
+		c.Close()
+	}
+	return false
+}
+
+func (m *callManager) stale(gen int) bool { return m.live.Load() != int64(gen) }
+
 // start calls a contact.
 func (m *callManager) start(peer string, video bool) {
 	if m.phase != callIdle {
@@ -165,8 +190,13 @@ func (m *callManager) start(peer string, video bool) {
 			m.a.g.Post(func() { m.failed(gen, err) })
 			return
 		}
-		m.call.Store(c)
+		if !m.adopt(gen, c) {
+			return
+		}
 		offer, err := c.Offer(ctx)
+		if m.stale(gen) {
+			return // hung up while gathering: don't ring them
+		}
 		if err == nil {
 			err = m.a.svc.SendCall(ctx, peer, wire.Call{ID: id, Action: wire.CallOffer, Video: video, SDP: offer})
 		}
@@ -356,8 +386,13 @@ func (m *callManager) accept() {
 			m.a.g.Post(func() { m.failed(gen, err) })
 			return
 		}
-		m.call.Store(c)
+		if !m.adopt(gen, c) {
+			return
+		}
 		answer, err := c.Answer(ctx, offer)
+		if m.stale(gen) {
+			return
+		}
 		if err != nil {
 			m.a.g.Post(func() { m.failed(gen, err) })
 			return
@@ -446,7 +481,7 @@ func (m *callManager) log(info store.CallInfo) {
 }
 
 func (m *callManager) reset(peer string, video, outgoing bool) {
-	m.gen++
+	m.bump()
 	m.peer, m.video, m.outgoing = peer, video, outgoing
 	m.started = time.Time{}
 	m.muted, m.remote, m.remoteSet = false, false, false
@@ -456,7 +491,7 @@ func (m *callManager) reset(peer string, video, outgoing bool) {
 
 // finish tears the call down; reason shows briefly in a toast.
 func (m *callManager) finish(reason string) {
-	m.gen++
+	m.bump()
 	m.stopRinging()
 	if m.systemRang {
 		// Whatever ended it, the system's call ends too (a no-op when

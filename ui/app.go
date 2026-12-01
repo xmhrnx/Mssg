@@ -4,6 +4,8 @@ package ui
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -70,9 +72,15 @@ type App struct {
 	voice      *voicePlayer
 
 	relayPrompt *relayPrompt
+	retry       *giode.ButtonElement
 
 	foreground atomic.Bool
 	keepAlive  func()
+
+	// reloadSeq numbers contact reloads so an older one finishing late
+	// doesn't overwrite a newer one.
+	reloadSeq, appliedSeq int
+	dataDir               string
 }
 
 // New creates the root; Attach connects it to the window.
@@ -105,6 +113,10 @@ func (a *App) Attach(g *giode.App) {
 	a.calls = newCallManager(a)
 	a.voice = newVoicePlayer(a)
 	a.relayPrompt = newRelayPrompt(a)
+	a.retry = secondaryButton("Try again", func() {
+		a.phase, a.failure = phaseLoading, ""
+		go a.start()
+	})
 	applyTheme("system")
 	a.registerAutomation()
 	go a.start()
@@ -117,6 +129,8 @@ func (a *App) start() {
 		a.g.Post(func() { a.fail(err) })
 		return
 	}
+	// Leftovers of sends interrupted by the app closing.
+	os.RemoveAll(filepath.Join(dir, "tmp"))
 	ev := messenger.Events{
 		ContactsChanged: func() { a.g.Post(a.reloadContacts) },
 		Message:         func(m store.Message) { a.g.Post(func() { a.onMessage(m) }) },
@@ -141,6 +155,7 @@ func (a *App) start() {
 	}
 	a.g.Post(func() {
 		a.svc = svc
+		a.dataDir = dir
 		applyTheme(svc.Settings().Theme)
 		if svc.Profile().Name == "" {
 			a.phase = phaseOnboarding
@@ -164,6 +179,8 @@ func (a *App) reloadContacts() {
 	if svc == nil {
 		return
 	}
+	a.reloadSeq++
+	seq := a.reloadSeq
 	go func() {
 		cs, err := svc.Contacts()
 		if err != nil {
@@ -182,6 +199,10 @@ func (a *App) reloadContacts() {
 			cs[i].Name = displayName(c)
 		}
 		a.g.Post(func() {
+			if seq < a.appliedSeq {
+				return // a newer reload already applied
+			}
+			a.appliedSeq = seq
 			// Presence is read now, not when loading started, so a
 			// connection made meanwhile isn't overwritten.
 			online := map[string]bool{}
@@ -254,7 +275,8 @@ func (a *App) notifyIncoming(c store.Contact, m store.Message) {
 		c = c2 // with the user's nickname for them
 	}
 	if a.foreground.Load() {
-		if r := a.top(); r.screen != screenChat || r.peer != c.PeerID {
+		// The chat list shows new messages itself, and so does their chat.
+		if r := a.top(); r.screen != screenChats && (r.screen != screenChat || r.peer != c.PeerID) {
 			peer := c.PeerID
 			a.toasts.ShowAction(giode.ToastInfo, c.Name+": "+clipText(preview(m), 80), "Open", func() { a.openChat(peer) })
 		}
@@ -322,12 +344,17 @@ func (a *App) openChat(peer string) {
 	a.push(route{screen: screenChat, peer: peer})
 }
 
-// OnBackground is called when the app leaves the screen.
+// OnBackground is called when the app leaves the screen, on Android's
+// main thread: the work goes to the UI goroutine.
 func (a *App) OnBackground() {
 	a.foreground.Store(false)
-	if a.svc != nil {
-		a.svc.SetActiveChat("")
-	}
+	a.g.Post(func() {
+		a.chat.composer.recorder.cancel()
+		a.voice.stop()
+		if a.svc != nil {
+			a.svc.SetActiveChat("")
+		}
+	})
 }
 
 // OnForeground is called when the app returns.
@@ -369,7 +396,9 @@ func (a *App) View() giode.Element {
 	case phaseLoading:
 		page = splash("")
 	case phaseFailed:
-		page = splash(a.failure)
+		page = giode.Stack(giode.Styles{Width: -1, Height: -1, Align: giode.AlignCenter},
+			giode.Box(giode.Styles{Width: -1, FlexGrow: 1}, splash(a.failure)),
+			giode.Box(giode.Styles{Width: -1, MaxWidth: 320, Padding: giode.Inset{Bottom: 48}}, a.retry))
 	case phaseOnboarding:
 		page = a.onboarding.view()
 	default:

@@ -135,7 +135,7 @@ func text(s string, size int, color string, weight ...giode.FontWeight) giode.El
 	if len(weight) > 0 {
 		st.FontWeight = weight[0]
 	}
-	return giode.Text(s, st)
+	return styledText(s, st)
 }
 
 // line is a one-line text cut off with an ellipsis.
@@ -143,6 +143,17 @@ func line(s string, size int, color string, weight ...giode.FontWeight) giode.El
 	st := giode.Styles{FontSize: unit.Sp(size), Color: color, MaxLines: 1, TextOverflow: giode.TextOverflowEllipsis}
 	if len(weight) > 0 {
 		st.FontWeight = weight[0]
+	}
+	return styledText(s, st)
+}
+
+// styledText lays out text, with any emoji in the emoji font: shaped
+// together with the emoji, the space after one would get no width.
+func styledText(s string, st giode.Styles) giode.Element {
+	for _, r := range s {
+		if r >= 0x2000 {
+			return giode.RichText(st, appendEmojiSpans(nil, s)...)
+		}
 	}
 	return giode.Text(s, st)
 }

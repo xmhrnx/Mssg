@@ -57,6 +57,10 @@ func (a *App) registerAutomation() {
 				meta.DurationMs = pcm.Duration().Milliseconds()
 				meta.Waveform = mediakit.Waveform(pcm.Samples, 40)
 			}
+			if mediakit.KindOf(mediakit.MIMEOf(meta.Name, "")) == store.KindVideo {
+				meta.MIME = mediakit.MIMEOf(meta.Name, "")
+				return "sent", a.sendVideo(peer, f, meta)
+			}
 			m, err := a.svc.SendFile(peer, f, meta)
 			if err != nil {
 				return nil, err

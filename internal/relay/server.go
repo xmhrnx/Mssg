@@ -151,11 +151,18 @@ func (s *Server) store(to string, env *Envelope) error {
 		if err := box.Put(k, v); err != nil {
 			return err
 		}
-		for box.Stats().KeyN > s.opts.MaxPerMailbox {
-			k, _ := box.Cursor().First()
-			if k == nil || box.Delete(k) != nil {
-				break
+		// Over the cap, the oldest go. (Counted with a cursor: bucket
+		// stats don't see this transaction's writes.)
+		n := 0
+		c := box.Cursor()
+		for k, _ := c.First(); k != nil; k, _ = c.Next() {
+			n++
+		}
+		for k, _ := c.First(); k != nil && n > s.opts.MaxPerMailbox; k, _ = c.First() {
+			if err := box.Delete(k); err != nil {
+				return err
 			}
+			n--
 		}
 		return nil
 	})

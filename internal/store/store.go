@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -379,6 +380,33 @@ func (st *Store) Enqueue(it OutboxItem) error {
 	return st.db.Update(func(tx *bolt.Tx) error {
 		return st.put(tx, tx.Bucket(bOutbox), bOutbox, []byte(it.ID), it)
 	})
+}
+
+// UpdateQueued replaces (or with next nil, removes) an outbox item only
+// if it's still the one that was read: a newer frame queued under the
+// same ID, or the item's removal, made while it was being delivered,
+// wins. It reports whether it changed anything.
+func (st *Store) UpdateQueued(read OutboxItem, next *OutboxItem) (bool, error) {
+	changed := false
+	err := st.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bOutbox)
+		var cur OutboxItem
+		if err := st.get(b, bOutbox, []byte(read.ID), &cur); err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		if !cur.Queued.Equal(read.Queued) || !bytes.Equal(cur.Frame, read.Frame) {
+			return nil
+		}
+		changed = true
+		if next == nil {
+			return b.Delete([]byte(read.ID))
+		}
+		return st.put(tx, b, bOutbox, []byte(read.ID), *next)
+	})
+	return changed, err
 }
 
 // Dequeue removes an outbox item.

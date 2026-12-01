@@ -68,6 +68,7 @@ func newComposer(a *App, chat *chatScreen) *composer {
 
 // reset switches to another conversation, keeping each one's draft.
 func (c *composer) reset(peer string) {
+	c.saveDraft()
 	c.peer = peer
 	c.field.SetText(c.drafts[peer])
 	c.recorder.cancel()

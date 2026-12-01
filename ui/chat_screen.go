@@ -118,6 +118,7 @@ func (s *chatScreen) open(peer string) {
 }
 
 func (s *chatScreen) close() {
+	s.composer.recorder.cancel()
 	if s.peer != "" {
 		s.composer.saveDraft()
 		s.a.svc.SetActiveChat("")

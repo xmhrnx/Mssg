@@ -3,6 +3,7 @@ package store
 import (
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestWrongKeyFails(t *testing.T) {
@@ -64,4 +65,27 @@ func ids(ms []Message) []string {
 		out = append(out, m.ID)
 	}
 	return out
+}
+
+func TestUpdateQueuedKeepsNewerItem(t *testing.T) {
+	k, _ := NewKey()
+	st, err := Open(filepath.Join(t.TempDir(), "db"), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	old := OutboxItem{ID: "profile:p", Peer: "p", Frame: []byte("old"), Queued: time.Unix(1, 0)}
+	st.Enqueue(old)
+	newer := OutboxItem{ID: "profile:p", Peer: "p", Frame: []byte("new"), Queued: time.Unix(2, 0)}
+	st.Enqueue(newer) // queued while "old" was being delivered
+	if ok, _ := st.UpdateQueued(old, nil); ok {
+		t.Fatal("removed the newer item")
+	}
+	items, _ := st.Outbox("p")
+	if len(items) != 1 || string(items[0].Frame) != "new" {
+		t.Fatalf("%+v", items)
+	}
+	if ok, _ := st.UpdateQueued(newer, nil); !ok {
+		t.Fatal("didn't remove the matching item")
+	}
 }

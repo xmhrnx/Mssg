@@ -67,6 +67,10 @@ func (s *Service) learnRelay(peerID, name string, r *wire.Relay) {
 	if r == nil || r.URL == "" {
 		return
 	}
+	if l, err := relay.ParseLink(r.URL); err != nil || l.URL != r.URL {
+		s.ev.Logf("ignoring relay %q from %s: %v", r.URL, peerID, err)
+		return
+	}
 	s.st.UpdateContact(peerID, func(c *store.Contact) { c.RelayURL, c.RelayToken, c.RelayPin = r.URL, r.Token, r.Pin })
 	set := s.Settings()
 	if set.RelayURL != "" && set.RelayFromPeer != peerID {
@@ -158,8 +162,9 @@ func (s *Service) relayPending(peerID string) {
 			return
 		}
 		if f.Type == wire.TMessage {
-			it.Relayed = true
-			s.st.Enqueue(it)
+			next := it
+			next.Relayed = true
+			s.st.UpdateQueued(it, &next)
 			if m, err := s.st.UpdateMessage(f.Message.ID, func(m *store.Message) {
 				m.Unsent = false
 				if m.Status < store.StatusSent {
@@ -169,7 +174,7 @@ func (s *Service) relayPending(peerID string) {
 				s.emitMessage(m)
 			}
 		} else {
-			s.st.Dequeue(it.ID)
+			s.st.UpdateQueued(it, nil)
 		}
 	}
 }
