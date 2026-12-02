@@ -60,16 +60,21 @@ func newMessageActions(a *App) *messageActions {
 // actionRow is one tappable line of an action sheet; it closes the sheet.
 func actionRow(ic, label, color string, run func(), open *bool) *giode.PressableElement {
 	return giode.Pressable(func(st giode.PressState) giode.Element {
-		bg := "theme.surface"
-		if st.Pressed || st.Hovered {
-			bg = pressTint
-		}
-		return giode.Row(giode.Styles{Width: -1, Gap: 14, Align: giode.AlignCenter, Padding: giode.SymmetricInset(12, 14), BorderRadius: 12, Background: bg},
-			icon(ic, 20, color), text(label, fsBody, color, giode.FontWeightMedium))
-	}).Label(label).OnClick(func(giode.ClickEvent) {
+		return actionRowView(ic, label, color, st)
+	}).Label(label).Focusable(false).OnClick(func(giode.ClickEvent) {
 		*open = false
 		run()
 	})
+}
+
+// actionRowView draws an action sheet line.
+func actionRowView(ic, label, color string, st giode.PressState) giode.Element {
+	bg := "theme.surface"
+	if st.Pressed || st.Hovered {
+		bg = pressTint
+	}
+	return giode.Row(giode.Styles{Width: -1, Gap: 14, Align: giode.AlignCenter, Padding: giode.SymmetricInset(12, 14), BorderRadius: 12, Background: bg},
+		icon(ic, 20, color), text(label, fsBody, color, giode.FontWeightMedium))
 }
 
 func (s *messageActions) show(id string) {

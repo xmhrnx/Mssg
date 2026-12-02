@@ -19,10 +19,11 @@ type chatsScreen struct {
 	share    *giode.ButtonElement
 	enter    *giode.ButtonElement
 	shown    []store.Contact
+	actions  *chatListActions
 }
 
 func newChatsScreen(a *App) *chatsScreen {
-	s := &chatsScreen{a: a}
+	s := &chatsScreen{a: a, actions: newChatListActions(a)}
 	s.search = giode.Input.Text("Search", giode.Styles{
 		Background: "theme.raised", BorderColor: "theme.raised", BorderRadius: 12,
 		Padding: giode.SymmetricInset(14, 10), FontSize: fsBody, Color: "theme.text",
@@ -42,14 +43,27 @@ func newChatsScreen(a *App) *chatsScreen {
 	return s
 }
 
+// row is one chat: tap opens it; a long press or right click opens its
+// menu; swiping left reveals More and Delete.
 func (s *chatsScreen) row(c store.Contact) giode.Element {
 	p := giode.Keyed("chat-rows", c.PeerID, func() *giode.PressableElement {
 		peer := c.PeerID
-		return giode.Pressable(nil).OnClick(func(giode.ClickEvent) { s.a.openChat(peer) })
+		return giode.Pressable(nil).
+			OnClick(func(giode.ClickEvent) { s.a.openChat(peer) }).
+			OnLongPress(func(giode.ClickEvent) { s.actions.show(peer) }).
+			OnSecondaryClick(func(giode.ClickEvent) { s.actions.show(peer) })
 	})
 	p.Label(c.Name)
 	p.Content(func(st giode.PressState) giode.Element { return s.a.chatRow(c, st) })
-	return p
+	return giode.Keyed("chat-swipe", c.PeerID, func() *giode.SwipeableElement {
+		peer := c.PeerID
+		return giode.Swipeable(func() giode.Element { return p }, nil, []giode.SwipeAction{
+			{Label: "More", Icon: icon("ellipsis-vertical", 18, "#FFFFFF"), Background: "theme.secondary", Color: "#FFFFFF",
+				OnTap: func() { s.actions.show(peer) }},
+			{Label: "Delete", Icon: icon("trash-2", 18, "#FFFFFF"), Background: "theme.danger", Color: "#FFFFFF",
+				OnTap: func() { s.actions.askDelete(peer) }},
+		})
+	})
 }
 
 func (s *chatsScreen) filter() {
@@ -85,10 +99,11 @@ func (s *chatsScreen) view() giode.Element {
 	items = append(items, body)
 	page := giode.Stack(giode.Styles{Width: -1, Height: -1}, items...)
 	if len(s.a.contacts) == 0 {
-		return page
+		return giode.Box(giode.Styles{Width: -1, Height: -1}, page, s.actions.view())
 	}
 	return giode.Box(giode.Styles{Width: -1, Height: -1}, page,
-		giode.Box(giode.Styles{Position: giode.PositionAbsolute, Right: 20, Bottom: 24, ZIndex: 2}, s.fab))
+		giode.Box(giode.Styles{Position: giode.PositionAbsolute, Right: 20, Bottom: 24, ZIndex: 2}, s.fab),
+		s.actions.view())
 }
 
 func (s *chatsScreen) empty() giode.Element {
