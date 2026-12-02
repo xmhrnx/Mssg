@@ -73,6 +73,8 @@ type App struct {
 
 	relayPrompt *relayPrompt
 	scanner     *qrScanner
+	titleBar    *giode.TitleBarElement
+	trayTip     string
 	retry       *giode.ButtonElement
 
 	foreground atomic.Bool
@@ -115,6 +117,7 @@ func (a *App) Attach(g *giode.App) {
 	a.voice = newVoicePlayer(a)
 	a.relayPrompt = newRelayPrompt(a)
 	a.scanner = newQRScanner(a)
+	a.setupDesktop()
 	a.retry = secondaryButton("Try again", func() {
 		a.phase, a.failure = phaseLoading, ""
 		go a.start()
@@ -219,6 +222,7 @@ func (a *App) reloadContacts() {
 			}
 			a.contacts, a.last, a.online, a.chosenNames = cs, last, online, chosen
 			a.sortContacts()
+			a.updateTray()
 		})
 	}()
 }
@@ -380,10 +384,14 @@ func (a *App) OnForeground() {
 	})
 }
 
-// applyStayOnline holds the foreground service while the setting is on,
-// so messages and calls arrive with the app in the background.
+// applyStayOnline keeps the app running with the window closed while
+// the setting is on: Android's foreground service, the tray on computers.
 func (a *App) applyStayOnline() {
 	want := a.svc.Settings().StayOnline
+	if isDesktop() {
+		a.g.SetCloseToTray(want && giode.TraySupported())
+		return
+	}
 	switch {
 	case want && a.keepAlive == nil:
 		release, err := a.g.KeepAlive("Online for messages and calls")
@@ -413,6 +421,9 @@ func (a *App) View() giode.Element {
 	default:
 		page = a.readyView()
 	}
+	if a.titleBar != nil {
+		page = giode.Stack(giode.Styles{Width: -1, Height: -1}, a.titleBar, giode.Box(giode.Styles{Width: -1, FlexGrow: 1}, page))
+	}
 	return giode.Box(giode.Styles{Width: -1, Height: -1, Background: "theme.background"},
 		page, a.toasts)
 }
@@ -421,17 +432,43 @@ func (a *App) readyView() giode.Element {
 	if len(a.stack) > 1 {
 		giode.HandleBack(a.back)
 	}
-	var page giode.Element
-	switch r := a.top(); r.screen {
-	case screenChat:
-		page = a.chat.view()
-	case screenSettings:
-		page = a.settings.view()
-	case screenContact:
-		page = a.contact.view()
-	default:
-		page = a.chats.view()
-	}
+	page := giode.Responsive(
+		giode.Breakpoint{MaxWidth: 760, Name: "compact", View: func() giode.Element { return a.screenView(true) }},
+		giode.Breakpoint{View: a.splitView},
+	)
 	return giode.Box(giode.Styles{Width: -1, Height: -1},
 		page, a.addContact.view(), a.viewer.view(), a.calls.view(), a.relayPrompt.view(), a.scanner.view())
+}
+
+// screenView is the screen on top: on a phone the chat list too.
+func (a *App) screenView(withList bool) giode.Element {
+	switch r := a.top(); r.screen {
+	case screenChat:
+		return a.chat.view()
+	case screenSettings:
+		return a.settings.view()
+	case screenContact:
+		return a.contact.view()
+	}
+	if withList {
+		return a.chats.view()
+	}
+	return emptyPane()
+}
+
+// splitView is the wide layout: chats on the left, the open one beside.
+func (a *App) splitView() giode.Element {
+	return giode.Row(giode.Styles{Width: -1, Height: -1, Wrap: giode.WrapNoWrap, Align: giode.AlignStretch},
+		giode.Box(giode.Styles{Width: 360, Height: -1, BorderColor: hairline, BorderWidth: 1}, a.chats.view()),
+		giode.Box(giode.Styles{FlexGrow: 1, Height: -1}, a.screenView(false)),
+	)
+}
+
+// emptyPane fills the right side before a chat is chosen.
+func emptyPane() giode.Element {
+	return giode.Stack(giode.Styles{Width: -1, Height: -1, Align: giode.AlignCenter, Justify: giode.JustifyCenter, Gap: 16, Background: "theme.chatBg"},
+		logoMark(72),
+		text("Choose a chat", fsTitle, "theme.text", giode.FontWeightSemiBold),
+		giode.Row(giode.Styles{Gap: 6, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
+			icon("lock", 13, "theme.muted"), text("End-to-end encrypted, straight between devices", fsSmall, "theme.muted")))
 }

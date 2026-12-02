@@ -67,7 +67,7 @@ func (s *onboardingScreen) finish() {
 	avatar := s.avatar
 	go func() {
 		err := s.a.svc.SetProfile(name, avatar)
-		if err == nil && giode.IsPlatform(giode.PlatformAndroid) {
+		if err == nil && (giode.IsPlatform(giode.PlatformAndroid) || isDesktop()) {
 			// Android stops apps in the background; staying online (a
 			// small ongoing notification) is what lets messages and calls
 			// arrive with the app closed. It can be turned off in Settings.

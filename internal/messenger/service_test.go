@@ -402,10 +402,76 @@ func TestDeleteForEveryone(t *testing.T) {
 	if err := bob.DeleteForEveryone(m.ID); err == nil {
 		t.Fatal("deleted someone else's message for everyone")
 	}
-	if err := bob.DeleteForMe(m.ID); err != nil {
+	text, _ := bob.SendText(alice.ID(), "keep me")
+	if err := bob.DeleteForMe(text.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bob.st.Message(m.ID); err == nil {
-		t.Fatal("still there after delete for me")
+	if got, _ := bob.st.Message(text.ID); !got.Hidden || got.Text != "keep me" {
+		t.Fatalf("delete for me: %+v", got)
 	}
+	bob.Restore(text.ID)
+	if got, _ := bob.st.Message(text.ID); got.Hidden {
+		t.Fatal("not restored")
+	}
+}
+
+// TestInviterUnreachable: the device showing the code accepts no
+// connections (a PC behind its firewall). The scanning side sends its
+// card back through the return wormhole, so the inviter learns of it
+// and reaches out instead. Needs a wormhole server: MSSG_WORMHOLE_URL.
+func TestInviterUnreachable(t *testing.T) {
+	if os.Getenv("MSSG_WORMHOLE_URL") == "" {
+		t.Skip("set MSSG_WORMHOLE_URL to a wormhole mailbox server")
+	}
+	alice, aliceRec := startClosedPeer(t, "Alice")
+	bob, _ := newPeer(t, "Bob")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	offer, err := alice.CreateInvite(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bob.RedeemInvite(ctx, offer.Code); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-aliceRec.redeemed:
+		if c.PeerID != bob.ID() {
+			t.Fatalf("redeemed by %s", c.PeerID)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the inviter never learned who redeemed its code")
+	}
+	waitFor(t, "bob confirmed", func() bool {
+		c, err := bob.st.Contact(alice.ID())
+		return err == nil && c.Confirmed && c.Name == "Alice"
+	})
+	m, _ := bob.SendText(alice.ID(), "made it")
+	waitFor(t, "message", func() bool { _, err := alice.st.Message(m.ID); return err == nil })
+}
+
+// startClosedPeer starts a peer that listens nowhere: it can only dial out.
+func startClosedPeer(t *testing.T, name string) (*Service, *recorder) {
+	t.Helper()
+	dir := t.TempDir()
+	key, _ := store.NewKey()
+	st, err := store.Open(filepath.Join(dir, "db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SaveProfile(store.Profile{Name: name, Rev: 1})
+	rec := &recorder{msgs: map[string]store.Message{}, redeemed: make(chan store.Contact, 1)}
+	s, err := New(context.Background(), Options{
+		Store: st, DataDir: dir,
+		Node: &p2p.Config{Bootstrap: []peer.AddrInfo{}, ListenAddrs: []string{}, NoMDNS: true},
+		Events: Events{
+			InviteRedeemed: func(c store.Contact) { rec.redeemed <- c },
+			Logf:           t.Logf,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close(); st.Close() })
+	return s, rec
 }

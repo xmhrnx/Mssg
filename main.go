@@ -13,6 +13,7 @@ import (
 
 	"github.com/xmhrnx/giode"
 
+	"github.com/xmhrnx/mssg/assets"
 	"github.com/xmhrnx/mssg/ui"
 )
 
@@ -21,11 +22,17 @@ func main() {
 		log.Fatal(err)
 	}
 	root := ui.New()
+	desktop := giode.IsPlatform(giode.PlatformDesktop)
 	app := giode.New(giode.Config{
 		Title:             "Mssg",
-		Size:              image.Pt(420, 860),
-		MinSize:           image.Pt(340, 520),
+		Icon:              assets.Icon,
+		Size:              image.Pt(1080, 760),
+		MinSize:           image.Pt(360, 520),
 		Resizable:         true,
+		Frameless:         desktop, // the app draws its own title bar
+		Center:            true,
+		CloseToTray:       desktop, // keeps receiving with the window closed; Settings turns it off
+		StartInTray:       giode.StartInTrayAtLogin,
 		Background:        "theme.background",
 		FollowSystemTheme: true,
 		OnBackground:      root.OnBackground,

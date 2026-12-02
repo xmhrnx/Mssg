@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go install github.com/xmhrnx/giode-cli/cmd/giode@v0.1.36-alpha.1
+      - run: go install github.com/xmhrnx/giode-cli/cmd/giode@v0.1.39-alpha.1
       - name: Check the secrets
         env:
           IOS_CERT_BASE64: ${{ secrets.IOS_CERT_BASE64 }}

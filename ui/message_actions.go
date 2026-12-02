@@ -14,7 +14,7 @@ type messageActions struct {
 	msg   store.Message
 	sheet *giode.SheetElement
 
-	copy, save, share, del, delAll, retry *giode.PressableElement
+	copy, save, share, del, delAll, retry, restore *giode.PressableElement
 }
 
 func newMessageActions(a *App) *messageActions {
@@ -41,6 +41,14 @@ func newMessageActions(a *App) *messageActions {
 		id := s.msg.ID
 		go func() {
 			if err := a.svc.DeleteForEveryone(id); err != nil {
+				a.g.Post(func() { a.toastError(err) })
+			}
+		}()
+	}, &s.open)
+	s.restore = actionRow("refresh-cw", "Restore", "theme.text", func() {
+		id := s.msg.ID
+		go func() {
+			if err := a.svc.Restore(id); err != nil {
 				a.g.Post(func() { a.toastError(err) })
 			}
 		}()
@@ -77,6 +85,13 @@ func (s *messageActions) show(id string) {
 func (s *messageActions) body() giode.Element {
 	m := s.msg
 	var rows []giode.Element
+	if m.Hidden {
+		rows = append(rows, s.restore)
+		if m.Outgoing && !m.Deleted && m.Kind != store.KindCall {
+			rows = append(rows, s.delAll)
+		}
+		return giode.Stack(giode.Styles{Width: -1, Gap: 2, Padding: giode.Inset{Bottom: 16}}, rows...)
+	}
 	if m.Deleted {
 		return giode.Stack(giode.Styles{Width: -1, Gap: 2, Padding: giode.Inset{Bottom: 16}}, s.del)
 	}

@@ -22,6 +22,7 @@ type settingsScreen struct {
 	receipts *giode.SwitchElement
 	notify   *giode.SwitchElement
 	online   *giode.SwitchElement
+	login    *giode.SwitchElement
 	auto     *giode.SegmentedElement
 	turn     *giode.InputElement
 	relay    *giode.SwitchElement
@@ -58,6 +59,12 @@ func newSettingsScreen(a *App) *settingsScreen {
 		s.update(func(set *store.Settings) { set.StayOnline = on })
 		a.applyStayOnline()
 	})
+	s.login = giode.Input.Switch("").OnChange(func(on bool) {
+		if err := a.g.SetLaunchAtLogin(on); err != nil {
+			a.toastError(err)
+			s.login.SetChecked(a.g.LaunchAtLogin())
+		}
+	})
 	s.auto = giode.Input.Segmented("Off", "10 MB", "25 MB", "100 MB").OnChange(func(i int) {
 		s.update(func(set *store.Settings) { set.AutoDownloadMB = autoDownloadSteps[i] })
 	})
@@ -82,6 +89,9 @@ func (s *settingsScreen) load() {
 	s.receipts.SetChecked(set.ReadReceipts)
 	s.notify.SetChecked(set.NotifyOnMessages)
 	s.online.SetChecked(set.StayOnline)
+	if isDesktop() {
+		s.login.SetChecked(s.a.g.LaunchAtLogin())
+	}
 	for i, v := range autoDownloadSteps {
 		if v == set.AutoDownloadMB {
 			s.auto.SetSelected(i)
@@ -164,10 +174,8 @@ func (s *settingsScreen) content() giode.Element {
 		section("PRIVACY",
 			settingRow("Read receipts", "Let contacts see when you've read their messages", s.receipts),
 			settingRow("Notifications", "Show new messages while the app is in the background", s.notify)),
-		section("CONNECTION",
-			settingRow("Stay online in the background", "Receive messages and calls with the app closed. Uses more battery.", s.online),
-			giode.Stack(giode.Styles{Width: -1, Gap: 10, Padding: giode.SymmetricInset(0, 12)},
-				text("Download media automatically up to", fsBody, "theme.text", giode.FontWeightMedium), s.auto)),
+		section("CONNECTION", connectionRows(s)...),
+
 		s.mailbox.view(),
 		section("CALLS",
 			giode.Stack(giode.Styles{Width: -1, Gap: 8, Padding: giode.SymmetricInset(0, 12)},
@@ -182,6 +190,21 @@ func (s *settingsScreen) content() giode.Element {
 			text(versionLine(), fsTiny+1, "theme.muted")),
 	)
 	return giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter}, body)
+}
+
+// connectionRows are the settings for staying reachable: on a phone
+// the background service, on a computer the tray and starting at login.
+func connectionRows(s *settingsScreen) []giode.Element {
+	rows := []giode.Element{}
+	if isDesktop() {
+		rows = append(rows,
+			settingRow("Keep running in the tray", "Closing the window keeps Mssg online for messages and calls. Quit from the tray icon.", s.online),
+			settingRow("Start when you sign in", "Opens in the tray, ready for messages", s.login))
+	} else {
+		rows = append(rows, settingRow("Stay online in the background", "Receive messages and calls with the app closed. Uses more battery.", s.online))
+	}
+	return append(rows, giode.Stack(giode.Styles{Width: -1, Gap: 10, Padding: giode.SymmetricInset(0, 12)},
+		text("Download media automatically up to", fsBody, "theme.text", giode.FontWeightMedium), s.auto))
 }
 
 // versionLine is the app's name and version, as built.

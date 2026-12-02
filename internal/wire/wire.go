@@ -57,6 +57,10 @@ type Card struct {
 	Addrs   []string `json:"addrs,omitempty"`
 	Token   string   `json:"token,omitempty"`
 	Relays  []Relay  `json:"relays,omitempty"`
+	// ReturnCode is a wormhole code the inviter waits on, for the other
+	// side to send its own card back: the inviter learns who redeemed
+	// its code even when nothing can reach it directly.
+	ReturnCode string `json:"ret,omitempty"`
 }
 
 // Profile is a peer's display name, picture and mailbox.

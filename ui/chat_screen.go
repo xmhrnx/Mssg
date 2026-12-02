@@ -275,9 +275,10 @@ func (s *chatScreen) emptyChat(c store.Contact) giode.Element {
 	return giode.Stack(giode.Styles{Gap: 12, Align: giode.AlignCenter, MaxWidth: 300, Padding: giode.UniformInset(24)},
 		s.a.avatarView(c.Name, c.Avatar, 84, false),
 		text(c.Name, fsTitle, "theme.text", giode.FontWeightSemiBold),
-		giode.Row(giode.Styles{Gap: 6, Align: giode.AlignCenter},
-			icon("lock", 14, "theme.muted"),
-			giode.Text(note, giode.Styles{FontSize: fsSmall, Color: "theme.muted", TextAlign: giode.TextAlignCenter, MaxWidth: 260})),
+		giode.Row(giode.Styles{Gap: 6, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap, Padding: giode.SymmetricInset(10, 4),
+			BorderRadius: 999, Background: "theme.surface"},
+			icon("lock", 12, "theme.muted"), text("End-to-end encrypted", fsTiny+1, "theme.muted", giode.FontWeightMedium)),
+		giode.Text(note, giode.Styles{FontSize: fsSmall, Color: "theme.muted", TextAlign: giode.TextAlignCenter, MaxWidth: 260}),
 	)
 }
 

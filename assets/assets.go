@@ -12,3 +12,8 @@ var Icons embed.FS
 //
 //go:embed fonts/*.ttf
 var Fonts embed.FS
+
+// Icon is the app's icon, for the window and the tray.
+//
+//go:embed icon.png
+var Icon []byte

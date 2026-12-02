@@ -86,6 +86,7 @@ type Service struct {
 	relayWake   chan struct{}
 	relayStates map[string]RelayState
 	closeOnce   sync.Once
+	redeemMu    sync.Mutex
 }
 
 // New opens the identity (creating one on first run) and starts the node.

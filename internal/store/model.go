@@ -133,6 +133,9 @@ type Message struct {
 	// Deleted marks a message its sender deleted for everyone: only
 	// a note that it was there remains.
 	Deleted bool `json:"deleted,omitempty"`
+	// Hidden marks a message this user deleted for themselves: it shows
+	// as deleted, keeping its content (and file) so it can be restored.
+	Hidden bool `json:"hidden,omitempty"`
 	// Rev increases on every local change, for the UI's row cache.
 	Rev int `json:"-"`
 }

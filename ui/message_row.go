@@ -96,6 +96,9 @@ func unsentNote() giode.Element {
 
 // bubble picks the body for a message's kind.
 func (a *App) bubble(m store.Message, corners giode.Corners) giode.Element {
+	if m.Hidden {
+		return a.hiddenBubble(m, corners)
+	}
 	switch m.Kind {
 	case store.KindImage, store.KindGIF:
 		return a.imageBubble(m, corners)
@@ -106,7 +109,7 @@ func (a *App) bubble(m store.Message, corners giode.Corners) giode.Element {
 	case store.KindFile:
 		return a.fileBubble(m, corners)
 	}
-	if isJumbo(m.Text) && !m.Deleted {
+	if isJumbo(m.Text) && !m.Deleted && !m.Hidden {
 		return giode.Stack(giode.Styles{Gap: 2, Align: alignFor(m.Outgoing)},
 			giode.Text(m.Text, giode.Styles{FontSize: 44, FontFamily: emojiFamily}),
 			metaLine(m, false))

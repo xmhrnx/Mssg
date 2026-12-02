@@ -131,20 +131,23 @@ func (s *Service) SendCall(ctx context.Context, peerID string, c wire.Call) erro
 	return s.sendNow(ctx, peerID, wire.Frame{Type: wire.TCall, Call: &c})
 }
 
-// DeleteForMe removes a message, and its file, from this device.
+// DeleteForMe marks a message deleted on this device; Restore brings
+// it back. Its content and file stay until the conversation is cleared.
 func (s *Service) DeleteForMe(id string) error {
-	m, err := s.st.Message(id)
+	return s.setHidden(id, true)
+}
+
+// Restore undoes DeleteForMe.
+func (s *Service) Restore(id string) error {
+	return s.setHidden(id, false)
+}
+
+func (s *Service) setHidden(id string, hidden bool) error {
+	m, err := s.st.UpdateMessage(id, func(m *store.Message) { m.Hidden = hidden })
 	if err != nil {
 		return err
 	}
-	if err := s.st.DeleteMessage(id); err != nil {
-		return err
-	}
-	s.st.Dequeue("msg:" + id)
-	s.removeAttachment(id)
-	if s.ev.MessageDeleted != nil {
-		s.ev.MessageDeleted(m.Peer, id)
-	}
+	s.emitMessage(m)
 	s.emitContacts()
 	return nil
 }

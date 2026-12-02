@@ -13,7 +13,7 @@ require (
 	github.com/multiformats/go-multihash v0.2.3
 	github.com/psanford/wormhole-william v1.0.8
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	github.com/xmhrnx/giode v1.0.30-alpha.1
+	github.com/xmhrnx/giode v1.0.33-alpha.1
 	go.etcd.io/bbolt v1.5.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.26.0

@@ -14,6 +14,10 @@ func (a *App) openMessage(id string) {
 		return
 	}
 	m := a.chat.msgs[i]
+	if m.Hidden {
+		a.chat.actions.show(id)
+		return
+	}
 	if m.Outgoing && m.Unsent {
 		a.svc.RetryNow(m.Peer)
 		a.toasts.Show(giode.ToastInfo, "Retrying…")

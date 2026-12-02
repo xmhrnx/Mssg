@@ -181,30 +181,43 @@ func (s *Service) redeem(from peer.ID, f wire.Frame) wire.Frame {
 	if f.Card.PeerID != from.String() {
 		return errFrame("card doesn't match the connection")
 	}
-	ok := wire.Frame{Type: wire.TContactOK, Profile: s.wireProfile()}
-	if c, err := s.st.Contact(from.String()); err == nil && c.Confirmed {
-		return ok // a retry of a request that already succeeded
+	if err := s.acceptRedeemer(from, *f.Card, f.Profile); err != nil {
+		return errFrame(err.Error())
 	}
-	valid, err := s.st.TakeInvite(f.Card.Token)
+	return wire.Frame{Type: wire.TContactOK, Profile: s.wireProfile()}
+}
+
+// acceptRedeemer adds the contact who redeemed this device's invite:
+// their card arrived over libp2p, the mailbox, or the return wormhole.
+// The card's token proves they got this device's card.
+func (s *Service) acceptRedeemer(from peer.ID, card wire.Card, prof *wire.Profile) error {
+	s.redeemMu.Lock()
+	defer s.redeemMu.Unlock()
+	if c, err := s.st.Contact(from.String()); err == nil && c.Confirmed {
+		// Redeemed already, by another path or an earlier try.
+		s.node.AddAddrs(from, card.Addrs)
+		return nil
+	}
+	valid, err := s.st.TakeInvite(card.Token)
 	if err != nil {
-		return errFrame("store failed")
+		return errors.New("store failed")
 	}
 	if !valid {
-		return errFrame("invite expired or already used")
+		return errors.New("invite expired or already used")
 	}
+	f := wire.Frame{Card: &card, Profile: prof}
 	c := store.Contact{
 		PeerID:    from.String(),
 		Name:      clip(f.Card.Name, 64),
 		Addrs:     f.Card.Addrs,
 		Added:     time.Now(),
-		LastSeen:  time.Now(),
 		Confirmed: true,
 	}
 	if p := f.Profile; p != nil {
 		c.Name, c.Avatar, c.Rev = clip(p.Name, 64), p.Avatar, p.Rev
 	}
 	if err := s.addContact(c); err != nil {
-		return errFrame("store failed")
+		return errors.New("store failed")
 	}
 	s.node.AddAddrs(from, f.Card.Addrs)
 	relays := f.Card.Relays
@@ -218,5 +231,6 @@ func (s *Service) redeem(from peer.ID, f wire.Frame) wire.Frame {
 	if s.ev.InviteRedeemed != nil {
 		s.ev.InviteRedeemed(c)
 	}
-	return ok
+	s.Kick()
+	return nil
 }

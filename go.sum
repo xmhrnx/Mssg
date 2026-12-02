@@ -270,8 +270,8 @@ github.com/whyrusleeping/go-keyspace v0.0.0-20160322163242-5b898ac5add1 h1:EKhdz
 github.com/whyrusleeping/go-keyspace v0.0.0-20160322163242-5b898ac5add1/go.mod h1:8UvriyWtv5Q5EOgjHaSseUEdkQfvwFv1I/In/O2M9gc=
 github.com/wlynxg/anet v0.0.5 h1:J3VJGi1gvo0JwZ/P1/Yc/8p63SoW98B5dHkYDmpgvvU=
 github.com/wlynxg/anet v0.0.5/go.mod h1:eay5PRQr7fIVAMbTbchTnO9gG65Hg/uYGdc7mguHxoA=
-github.com/xmhrnx/giode v1.0.30-alpha.1 h1:zBRcBCSVlPnn0pgPkl0Sa3kisbg4cGEjim4KJ4TWDhM=
-github.com/xmhrnx/giode v1.0.30-alpha.1/go.mod h1:H2sQubwKdux6+WuVEX1TDeR2w+uJ3wdldGIt4YFt2gU=
+github.com/xmhrnx/giode v1.0.33-alpha.1 h1:z9wGXz3src101W9hp5gQepR7SJxwaxcQ95VO+gQPXFw=
+github.com/xmhrnx/giode v1.0.33-alpha.1/go.mod h1:H2sQubwKdux6+WuVEX1TDeR2w+uJ3wdldGIt4YFt2gU=
 github.com/yuin/goldmark v1.4.13 h1:fVcFKWvrslecOb/tg+Cc05dkeYx540o0FuFt3nUVDoE=
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
 go.etcd.io/bbolt v1.5.0 h1:S7GAl7Fxv12yohbwFfIbQCGDWbQbtDGPET4P/bD4lxU=

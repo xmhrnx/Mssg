@@ -6,9 +6,12 @@ package invite
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"strings"
 
@@ -36,14 +39,28 @@ type Offer struct {
 	Done <-chan error
 }
 
-// Send publishes a card and returns its code. The wormhole stays open
-// until the other side redeems it or ctx ends.
-func Send(ctx context.Context, card wire.Card) (Offer, error) {
+// NewReturnCode makes a code for the return wormhole: a random
+// nameplate and a long random password, never shown to anyone.
+func NewReturnCode() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	n, _ := rand.Int(rand.Reader, big.NewInt(9_000_000))
+	return fmt.Sprintf("%d-%s", 1_000_000+n.Int64(), hex.EncodeToString(b))
+}
+
+// Send publishes a card and returns its code, or sends it under code
+// when one is given. The wormhole stays open until the other side
+// reads it or ctx ends.
+func Send(ctx context.Context, card wire.Card, fixed ...string) (Offer, error) {
 	b, err := json.Marshal(card)
 	if err != nil {
 		return Offer{}, err
 	}
-	code, results, err := client().SendText(ctx, string(b))
+	var opts []wormhole.SendOption
+	if len(fixed) > 0 && fixed[0] != "" {
+		opts = append(opts, wormhole.WithCode(fixed[0]))
+	}
+	code, results, err := client().SendText(ctx, string(b), opts...)
 	if err != nil {
 		return Offer{}, fmt.Errorf("open wormhole: %w", err)
 	}
@@ -76,6 +93,15 @@ func NormalizeCode(code string) string {
 // Receive redeems a code and returns the card it carried.
 func Receive(ctx context.Context, code string) (wire.Card, error) {
 	code = NormalizeCode(code)
+	return receive(ctx, code)
+}
+
+// ReceiveReturn waits for the card sent back on a return code.
+func ReceiveReturn(ctx context.Context, code string) (wire.Card, error) {
+	return receive(ctx, code)
+}
+
+func receive(ctx context.Context, code string) (wire.Card, error) {
 	if !strings.Contains(code, "-") {
 		return wire.Card{}, fmt.Errorf("a code looks like 7-guitarist-revenge")
 	}

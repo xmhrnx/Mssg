@@ -1,8 +1,8 @@
 [app]
 name = "Mssg"
 id = "app.mssg.messenger"
-version = "1.2.0"
-build = 3
+version = "1.3.0"
+build = 4
 icon = "assets/icon.png"
 splash_color = "#0B0D12"
 splash_color_light = "#F5F6FA"
@@ -39,3 +39,33 @@ UIFileSharingEnabled = true
 LSSupportsOpeningDocumentsInPlace = true
 UIBackgroundModes = ["audio"]
 NSBonjourServices = ["_p2p._udp"]
+
+[windows]
+arch = "amd64"
+
+[windows.installer]
+per_machine = false
+desktop_shortcut = true
+run_after_install = true
+firewall = true
+firewall_public = true
+welcome_image = "assets/installer/side.png"
+header_image = "assets/installer/header.png"
+welcome_title = "Welcome to Mssg"
+welcome_text = "Private messaging, files and calls that go straight between your devices.\n\nNo accounts and no servers reading your messages."
+finish_title = "Mssg is ready"
+finish_text = "Mssg keeps running in the tray when you close its window, so messages and calls reach you."
+
+[macos.dmg]
+background = "assets/installer/dmg.png"
+background_2x = "assets/installer/dmg@2x.png"
+window_size = [660, 400]
+icon_size = 112
+app_position = [165, 220]
+applications_position = [495, 220]
+
+[linux]
+categories = ["Network", "InstantMessaging", "Chat"]
+description = "Private, end-to-end encrypted messaging, file sharing and calls, straight between devices."
+maintainer = "Mssg"
+license = "Apache-2.0"

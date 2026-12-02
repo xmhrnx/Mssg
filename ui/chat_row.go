@@ -13,7 +13,13 @@ import (
 // preview is a one-line summary of a message for the chat list and
 // notifications.
 func preview(m store.Message) string {
+	if m.Hidden {
+		return "🗑 You deleted a message"
+	}
 	if m.Deleted {
+		if m.Outgoing {
+			return "🗑 You deleted this message"
+		}
 		return "🗑 This message was deleted"
 	}
 	switch m.Kind {
@@ -97,7 +103,10 @@ func (a *App) chatRow(c store.Contact, state giode.PressState) giode.Element {
 		right = append(right, statusTicks(m.Status, 16))
 	}
 	bg := "theme.background"
-	if state.Pressed || state.Hovered {
+	switch r := a.top(); {
+	case r.screen == screenChat && r.peer == c.PeerID && !giode.Compact():
+		bg = giode.Mix("theme.primary", "theme.background", 0.12)
+	case state.Pressed || state.Hovered:
 		bg = pressTint
 	}
 	name := c.Name

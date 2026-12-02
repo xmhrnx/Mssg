@@ -26,7 +26,35 @@ func (s *Service) CreateInvite(ctx context.Context) (invite.Offer, error) {
 	if err := s.st.PutInvite(token, time.Now().Add(InviteLifetime)); err != nil {
 		return invite.Offer{}, err
 	}
-	return invite.Send(ctx, s.card(token))
+	card := s.card(token)
+	card.ReturnCode = invite.NewReturnCode()
+	offer, err := invite.Send(ctx, card)
+	if err != nil {
+		return offer, err
+	}
+	go s.awaitReturnCard(ctx, card.ReturnCode, token)
+	return offer, nil
+}
+
+// awaitReturnCard waits for the redeemer to send its card back through
+// the wormhole, so this device learns of them (and their relays) even
+// when they can't reach it directly: behind a firewall, say.
+func (s *Service) awaitReturnCard(ctx context.Context, code, token string) {
+	card, err := invite.ReceiveReturn(ctx, code)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.ev.Logf("return card: %v", err)
+		}
+		return
+	}
+	id, err := peer.Decode(card.PeerID)
+	if err != nil || card.Token != token || id == s.node.ID() {
+		s.ev.Logf("return card refused")
+		return
+	}
+	if err := s.acceptRedeemer(id, card, nil); err != nil {
+		s.ev.Logf("return card: %v", err)
+	}
 }
 
 // RedeemInvite reads a contact's card from a code, adds them, and sends
@@ -46,7 +74,27 @@ func (s *Service) RedeemInvite(ctx context.Context, code string) (store.Contact,
 	if c, err := s.st.Contact(card.PeerID); err == nil && c.Confirmed {
 		return c, nil
 	}
-	return s.AddFromCard(card)
+	c, err := s.AddFromCard(card)
+	if err == nil && card.ReturnCode != "" {
+		go s.sendReturnCard(card)
+	}
+	return c, err
+}
+
+// sendReturnCard sends this device's card back to the inviter through
+// the return wormhole it opened.
+func (s *Service) sendReturnCard(their wire.Card) {
+	ctx, cancel := context.WithTimeout(s.ctx, 10*time.Minute)
+	defer cancel()
+	mine := s.card(their.Token)
+	offer, err := invite.Send(ctx, mine, their.ReturnCode)
+	if err != nil {
+		s.ev.Logf("return card: %v", err)
+		return
+	}
+	if err := <-offer.Done; err != nil {
+		s.ev.Logf("return card: %v", err)
+	}
 }
 
 // AddFromCard adds a contact from their card and queues the handshake.

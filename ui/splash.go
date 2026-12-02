@@ -19,11 +19,15 @@ func splash(failure string) giode.Element {
 	return giode.Stack(giode.Styles{Width: -1, Height: -1, Align: giode.AlignCenter, Justify: giode.JustifyCenter, Gap: 24, Padding: giode.UniformInset(24)}, body...)
 }
 
-// logoMark is the app's mark: a speech bubble on the brand gradient.
+// logoMark is the app's mark: a speech bubble on the brand gradient,
+// with a soft glow when it's large.
 func logoMark(size int) giode.Element {
-	return giode.Box(giode.Styles{
+	st := giode.Styles{
 		Width: wpx(size), Height: hpx(size), BorderRadius: properties.BorderRadius(size * 3 / 10),
 		BackgroundGradient: gradientHero, Align: giode.AlignCenter, Justify: giode.JustifyCenter,
-		BoxShadow: giode.BoxShadow{Y: 12, Blur: 32, Color: "#7C5CFF55"},
-	}, icon("message-circle", size/2, "#FFFFFF"))
+	}
+	if size >= 48 {
+		st.BoxShadow = giode.BoxShadow{Y: 12, Blur: 32, Color: "#7C5CFF55"}
+	}
+	return giode.Box(st, icon("message-circle", size*55/100, "#FFFFFF"))
 }
