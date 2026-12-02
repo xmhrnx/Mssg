@@ -27,6 +27,7 @@ type settingsScreen struct {
 	turn     *giode.InputElement
 	relay    *giode.SwitchElement
 	mailbox  *relaySettings
+	devices  *devicesSettings
 	scroll   *giode.ScrollElement
 	loaded   bool
 }
@@ -37,7 +38,7 @@ func newSettingsScreen(a *App) *settingsScreen {
 	s.photo = giode.Pressable(func(st giode.PressState) giode.Element {
 		p := a.svc.Profile()
 		return giode.Box(giode.Styles{Width: 88, Height: 88},
-			a.avatarView(p.Name, p.Avatar, 88, false),
+			a.avatarView(p.Name, p.Avatar, 88),
 			giode.Box(giode.Styles{Position: giode.PositionAbsolute, Right: giode.Flush, Bottom: giode.Flush, Width: 30, Height: 30, BorderRadius: 999,
 				BackgroundGradient: gradientMine, Align: giode.AlignCenter, Justify: giode.JustifyCenter, BorderWidth: 2, BorderColor: "theme.background"},
 				icon("camera", 15, "#FFFFFF")))
@@ -72,6 +73,7 @@ func newSettingsScreen(a *App) *settingsScreen {
 	s.turn = textField("turn:host:3478|user|password").Submit(func(string) { s.saveTURN() }).OnBlur(s.saveTURN)
 	s.turn.Autocorrect(false)
 	s.mailbox = newRelaySettings(a)
+	s.devices = newDevicesSettings(a)
 	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, FlexGrow: 1})
 	s.relay = giode.Input.Switch("").OnChange(func(on bool) { s.update(func(set *store.Settings) { set.RelayOnlyCalls = on }) })
 	return s
@@ -170,6 +172,7 @@ func (s *settingsScreen) content() giode.Element {
 	)
 	body := giode.Stack(giode.Styles{Width: -1, MaxWidth: 640, Gap: 22, Padding: giode.Inset{Left: 16, Right: 16, Bottom: 40}},
 		profile,
+		s.devices.view(),
 		section("APPEARANCE", giode.Box(giode.Styles{Width: -1, Padding: giode.SymmetricInset(0, 10)}, s.theme)),
 		section("PRIVACY",
 			settingRow("Read receipts", "Let contacts see when you've read their messages", s.receipts),
@@ -184,7 +187,7 @@ func (s *settingsScreen) content() giode.Element {
 				s.turn),
 			settingRow("Relay every call", "Hide your IP address from contacts; needs a TURN server", s.relay)),
 		section("HOW IT WORKS",
-			giode.Text("Mssg needs no servers or accounts. Your identity is a key made on this device. A one-time wormhole code introduces two devices; after that they find each other through the public IPFS network and talk directly, encrypted with Noise. Relays and calls' STUN servers only ever see ciphertext. Messages to someone offline wait on your device until you're both online, or in a mailbox relay if you run one.",
+			giode.Text("Mssg needs no servers or phone numbers. Your identity is a key that stays on your own devices. A one-time wormhole code introduces two people; after that they find each other through the public IPFS network and talk directly, encrypted with Noise. Relays and calls' STUN servers only ever see ciphertext. Messages to someone offline wait on your device until you're both online, or in a mailbox relay if you run one.",
 				giode.Styles{FontSize: fsSmall, Color: "theme.muted", LineHeight: 20, Padding: giode.SymmetricInset(0, 12)})),
 		giode.Row(giode.Styles{Width: -1, Justify: giode.JustifyCenter, Padding: giode.SymmetricInset(0, 8)},
 			text(versionLine(), fsTiny+1, "theme.muted")),
@@ -220,5 +223,13 @@ func (s *settingsScreen) view() giode.Element {
 	return giode.Stack(giode.Styles{Width: -1, Height: -1},
 		screenHeader(s.back, "Settings"),
 		s.scroll,
+		s.devices.confirm.view(),
 	)
+}
+
+// profileChanged shows a name changed on another device.
+func (s *settingsScreen) profileChanged() {
+	if !s.name.Focused() {
+		s.name.SetText(s.a.svc.Profile().Name)
+	}
 }

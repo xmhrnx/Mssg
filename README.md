@@ -46,7 +46,7 @@ in Go with [Giode](https://github.com/xmhrnx/giode). No servers, no accounts, no
    after 24 hours.
 3. **Finding each other.** Every device announces a presence record for its peer ID in the
    IPFS DHT and remembers contacts' last addresses and its own listen port. A presence loop
-   keeps contacts connected (with backoff), so online dots, typing and incoming calls work.
+   keeps contacts connected (with backoff), so typing and incoming calls work.
 4. **Messages.** Each message is one frame on a fresh stream, answered with an acknowledgment
    (delivered); read receipts follow. Messages to someone offline wait in an encrypted outbox
    and go out when you're both online.

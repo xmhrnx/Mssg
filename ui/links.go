@@ -34,6 +34,13 @@ func inviteCode(s string) (string, bool) {
 // handleLink acts on a link from a QR code or one that opened the app:
 // an invite, or a relay.
 func (a *App) handleLink(s string) {
+	if code, ok := linkCode(s); ok {
+		if a.svc == nil || !a.svc.HasAccount() {
+			return // a new device shows its own code; it doesn't read one
+		}
+		a.linkApproval.readCode(code)
+		return
+	}
 	if code, ok := inviteCode(s); ok {
 		a.addContact.redeemCode(code)
 		return

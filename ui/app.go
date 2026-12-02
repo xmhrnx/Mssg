@@ -56,7 +56,6 @@ type App struct {
 	// contacts is what this user sees (their nickname for them, if set).
 	chosenNames map[string]string
 	last        map[string]store.Message
-	online      map[string]bool
 	typing      map[string]time.Time
 
 	stack []route
@@ -71,11 +70,12 @@ type App struct {
 	calls      *callManager
 	voice      *voicePlayer
 
-	relayPrompt *relayPrompt
-	scanner     *qrScanner
-	titleBar    *giode.TitleBarElement
-	trayTip     string
-	retry       *giode.ButtonElement
+	relayPrompt  *relayPrompt
+	linkApproval *linkApproval
+	scanner      *qrScanner
+	titleBar     *giode.TitleBarElement
+	trayTip      string
+	retry        *giode.ButtonElement
 
 	foreground atomic.Bool
 	keepAlive  func()
@@ -90,7 +90,6 @@ type App struct {
 func New() *App {
 	a := &App{
 		last:   map[string]store.Message{},
-		online: map[string]bool{},
 		typing: map[string]time.Time{},
 		stack:  []route{{screen: screenChats}},
 	}
@@ -117,6 +116,7 @@ func (a *App) Attach(g *giode.App) {
 	a.voice = newVoicePlayer(a)
 	a.relayPrompt = newRelayPrompt(a)
 	a.scanner = newQRScanner(a)
+	a.linkApproval = newLinkApproval(a)
 	a.setupDesktop()
 	a.retry = secondaryButton("Try again", func() {
 		a.phase, a.failure = phaseLoading, ""
@@ -145,11 +145,12 @@ func (a *App) start() {
 				a.reloadContacts()
 			})
 		},
-		Presence: func(peer string, on bool) {
-			a.g.Post(func() { a.online[peer] = on })
-		},
 		Typing: func(peer string) { a.g.Post(func() { a.typing[peer] = time.Now() }) },
-		Call:   func(peer string, c wire.Call) { a.g.Post(func() { a.calls.onSignal(peer, c) }) },
+		Call: func(peer, device string, c wire.Call) {
+			a.g.Post(func() { a.calls.onSignal(peer, device, c) })
+		},
+		DevicesChanged: func() { a.g.Post(a.onDevicesChanged) },
+		Unlinked:       func() { a.g.Post(a.onUnlinked) },
 		InviteRedeemed: func(c store.Contact) {
 			a.g.Post(func() { a.onInviteRedeemed(c) })
 		},
@@ -168,11 +169,12 @@ func (a *App) start() {
 		a.svc = svc
 		a.dataDir = dir
 		applyTheme(svc.Settings().Theme)
-		if svc.Profile().Name == "" {
+		if !svc.HasAccount() {
 			a.phase = phaseOnboarding
 		} else {
 			a.phase = phaseReady
 			a.applyStayOnline()
+			go nameThisDevice(svc)
 		}
 		a.reloadContacts()
 	})
@@ -214,13 +216,7 @@ func (a *App) reloadContacts() {
 				return // a newer reload already applied
 			}
 			a.appliedSeq = seq
-			// Presence is read now, not when loading started, so a
-			// connection made meanwhile isn't overwritten.
-			online := map[string]bool{}
-			for _, c := range cs {
-				online[c.PeerID] = svc.Online(c.PeerID)
-			}
-			a.contacts, a.last, a.online, a.chosenNames = cs, last, online, chosen
+			a.contacts, a.last, a.chosenNames = cs, last, chosen
 			a.sortContacts()
 			a.updateTray()
 		})
@@ -437,7 +433,7 @@ func (a *App) readyView() giode.Element {
 		giode.Breakpoint{View: a.splitView},
 	)
 	return giode.Box(giode.Styles{Width: -1, Height: -1},
-		page, a.addContact.view(), a.viewer.view(), a.calls.view(), a.relayPrompt.view(), a.scanner.view())
+		page, a.addContact.view(), a.viewer.view(), a.calls.view(), a.relayPrompt.view(), a.linkApproval.view(), a.scanner.view())
 }
 
 // screenView is the screen on top: on a phone the chat list too.
@@ -471,4 +467,14 @@ func emptyPane() giode.Element {
 		text("Choose a chat", fsTitle, "theme.text", giode.FontWeightSemiBold),
 		giode.Row(giode.Styles{Gap: 6, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
 			icon("lock", 13, "theme.muted"), text("End-to-end encrypted, straight between devices", fsSmall, "theme.muted")))
+}
+
+// nameThisDevice names this device on the account's list, for accounts
+// made before devices had names.
+func nameThisDevice(svc *messenger.Service) {
+	for _, d := range svc.OwnDevices().Devices {
+		if d.ID == svc.DeviceID() && d.Name == "" {
+			svc.RenameDevice(d.ID, deviceName())
+		}
+	}
 }

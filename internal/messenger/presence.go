@@ -12,9 +12,10 @@ const (
 	presenceMax = 30 * time.Minute
 )
 
-// presenceLoop keeps connections to contacts open, so they show online
-// and their messages and calls arrive without waiting. Each contact
-// that can't be reached is retried less and less often.
+// presenceLoop keeps connections to contacts' devices, and this
+// account's other devices, open, so messages and calls arrive without
+// waiting. Each device that can't be reached is retried less and less
+// often.
 func (s *Service) presenceLoop() {
 	next := map[string]time.Time{}
 	wait := map[string]time.Duration{}
@@ -25,14 +26,18 @@ func (s *Service) presenceLoop() {
 		cs, err := s.st.Contacts()
 		if err == nil {
 			now := time.Now()
+			devices := s.siblings()
 			for _, c := range cs {
-				id, err := peer.Decode(c.PeerID)
-				if err != nil || s.node.Connected(id) || now.Before(next[c.PeerID]) {
+				devices = append(devices, devicesOfContact(c)...)
+			}
+			for _, key := range devices {
+				id, err := peer.Decode(key)
+				if err != nil || s.node.Connected(id) || now.Before(next[key]) {
 					continue
 				}
-				d := wait[c.PeerID]
+				d := wait[key]
 				d = min(presenceMax, max(presenceMin, d*2))
-				wait[c.PeerID], next[c.PeerID] = d, now.Add(d)
+				wait[key], next[key] = d, now.Add(d)
 				go func(id peer.ID, key string) {
 					sem <- struct{}{}
 					defer func() { <-sem }()
@@ -43,7 +48,7 @@ func (s *Service) presenceLoop() {
 						s.reached = append(s.reached, key)
 						s.mu.Unlock()
 					}
-				}(id, c.PeerID)
+				}(id, key)
 			}
 		}
 		select {

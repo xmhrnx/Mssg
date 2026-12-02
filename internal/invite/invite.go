@@ -27,8 +27,13 @@ const AppID = "mssg.app/contact-invite/v1"
 // self-hosted wormhole mailbox server instead of the public one.
 const RendezvousEnv = "MSSG_WORMHOLE_URL"
 
-func client() *wormhole.Client {
-	return &wormhole.Client{AppID: AppID, PassPhraseComponentLength: 2, RendezvousURL: os.Getenv(RendezvousEnv)}
+// LinkAppID keeps device-link codes apart from contact invites.
+const LinkAppID = "mssg.app/device-link/v1"
+
+func client() *wormhole.Client { return clientFor(AppID) }
+
+func clientFor(appID string) *wormhole.Client {
+	return &wormhole.Client{AppID: appID, PassPhraseComponentLength: 2, RendezvousURL: os.Getenv(RendezvousEnv)}
 }
 
 // Offer is an invite waiting to be redeemed.
@@ -52,7 +57,29 @@ func NewReturnCode() string {
 // when one is given. The wormhole stays open until the other side
 // reads it or ctx ends.
 func Send(ctx context.Context, card wire.Card, fixed ...string) (Offer, error) {
-	b, err := json.Marshal(card)
+	return sendJSON(ctx, client(), card, fixed...)
+}
+
+// SendLink offers a device-link message (a request, or the account
+// sent back) under a code, or under fixed when one is given.
+func SendLink(ctx context.Context, v any, fixed ...string) (Offer, error) {
+	return sendJSON(ctx, clientFor(LinkAppID), v, fixed...)
+}
+
+// ReceiveLink reads a device-link message into v.
+func ReceiveLink(ctx context.Context, code string, v any) error {
+	b, err := receiveText(ctx, clientFor(LinkAppID), NormalizeCode(code), 8<<20)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("this code isn't for linking a device")
+	}
+	return nil
+}
+
+func sendJSON(ctx context.Context, c *wormhole.Client, v any, fixed ...string) (Offer, error) {
+	b, err := json.Marshal(v)
 	if err != nil {
 		return Offer{}, err
 	}
@@ -60,7 +87,7 @@ func Send(ctx context.Context, card wire.Card, fixed ...string) (Offer, error) {
 	if len(fixed) > 0 && fixed[0] != "" {
 		opts = append(opts, wormhole.WithCode(fixed[0]))
 	}
-	code, results, err := client().SendText(ctx, string(b), opts...)
+	code, results, err := c.SendText(ctx, string(b), opts...)
 	if err != nil {
 		return Offer{}, fmt.Errorf("open wormhole: %w", err)
 	}
@@ -102,24 +129,32 @@ func ReceiveReturn(ctx context.Context, code string) (wire.Card, error) {
 }
 
 func receive(ctx context.Context, code string) (wire.Card, error) {
-	if !strings.Contains(code, "-") {
-		return wire.Card{}, fmt.Errorf("a code looks like 7-guitarist-revenge")
-	}
-	msg, err := client().Receive(ctx, code)
+	b, err := receiveText(ctx, client(), code, 64<<10)
 	if err != nil {
-		return wire.Card{}, fmt.Errorf("redeem code: %w", err)
-	}
-	if msg.Type != wormhole.TransferText {
-		msg.Reject()
-		return wire.Card{}, fmt.Errorf("this code isn't a contact invite")
-	}
-	b, err := io.ReadAll(io.LimitReader(msg, 64<<10))
-	if err != nil {
-		return wire.Card{}, fmt.Errorf("read invite: %w", err)
+		return wire.Card{}, err
 	}
 	var card wire.Card
 	if err := json.Unmarshal(b, &card); err != nil || card.PeerID == "" {
 		return wire.Card{}, fmt.Errorf("this code isn't a contact invite")
 	}
 	return card, nil
+}
+
+func receiveText(ctx context.Context, c *wormhole.Client, code string, limit int64) ([]byte, error) {
+	if !strings.Contains(code, "-") {
+		return nil, fmt.Errorf("a code looks like 7-guitarist-revenge")
+	}
+	msg, err := c.Receive(ctx, code)
+	if err != nil {
+		return nil, fmt.Errorf("redeem code: %w", err)
+	}
+	if msg.Type != wormhole.TransferText {
+		msg.Reject()
+		return nil, fmt.Errorf("this code isn't from Mssg")
+	}
+	b, err := io.ReadAll(io.LimitReader(msg, limit))
+	if err != nil {
+		return nil, fmt.Errorf("read code: %w", err)
+	}
+	return b, nil
 }

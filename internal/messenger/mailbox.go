@@ -158,15 +158,15 @@ func (s *Service) relayChanged() {
 // relayable reports whether a frame may travel through a mailbox.
 func relayable(f wire.Frame) bool {
 	switch f.Type {
-	case wire.TMessage, wire.TRead, wire.TDelivered, wire.TProfile, wire.TContactRequest, wire.TDelete:
+	case wire.TMessage, wire.TRead, wire.TDelivered, wire.TProfile, wire.TContactRequest, wire.TDelete, wire.TSync:
 		return true
 	}
 	return false
 }
 
-// relaysFor lists where to leave frames for a peer, in order: their
-// relays, then this device's own (they likely share them).
-func (s *Service) relaysFor(peerID string) []*relay.Client {
+// relaysFor lists where to leave frames for a device, in order: its
+// account's relays, then this device's own (they likely share them).
+func (s *Service) relaysFor(device string) []*relay.Client {
 	var out []*relay.Client
 	seen := map[string]bool{}
 	add := func(r store.RelayLink) {
@@ -175,7 +175,7 @@ func (s *Service) relaysFor(peerID string) []*relay.Client {
 			out = append(out, relay.NewClient(relay.Link{URL: r.URL, Token: r.Token, Pin: r.Pin}))
 		}
 	}
-	if c, err := s.st.Contact(peerID); err == nil {
+	if c, err := s.st.Contact(s.accountFor(device)); err == nil {
 		for _, r := range c.Relays {
 			add(r)
 		}
@@ -374,49 +374,63 @@ func (s *Service) handleEnvelope(data []byte) bool {
 		}
 		return true
 	}
-	if !s.isContact(from) {
-		return true
+	reply, known := s.handleFrom(from, f)
+	if !known {
+		return true // a stranger's: drop it
 	}
-	reply := s.handleFrame(from.String(), f)
 	if reply.Type == wire.TError {
 		return reply.Error != "store failed"
 	}
 	if f.Type == wire.TMessage && f.Message != nil {
-		s.queue("delivered:"+f.Message.ID, from.String(), wire.Frame{Type: wire.TDelivered, IDs: []string{f.Message.ID}})
+		// To the device that sent it, which stops sending it directly.
+		s.queueDevice("delivered:"+f.Message.ID+"@"+from.String(), from.String(), wire.Frame{Type: wire.TDelivered, IDs: []string{f.Message.ID}})
 	}
 	return true
 }
 
 // markDelivered handles a delivery report for messages that went
 // through the mailbox: they needn't be sent directly anymore.
-func (s *Service) markDelivered(from string, ids []string) {
+func (s *Service) markDelivered(from, device string, ids []string) {
+	var synced []string
 	for _, id := range ids {
+		changed := false
 		m, err := s.st.UpdateMessage(id, func(m *store.Message) {
 			if m.Outgoing && m.Peer == from {
 				m.Unsent = false
 			}
 			if m.Outgoing && m.Peer == from && m.Status < store.StatusDelivered {
-				m.Status = store.StatusDelivered
+				m.Status, changed = store.StatusDelivered, true
 			}
 		})
 		if err == nil && m.Peer == from {
 			s.st.Dequeue("msg:" + id)
+			s.st.Dequeue("msg:" + id + "@" + device)
 			s.emitMessage(m)
+			if changed {
+				synced = append(synced, id)
+			}
 		}
+	}
+	if len(synced) > 0 {
+		s.syncSiblings("sync-delivered:"+synced[0], &wire.Sync{Peer: from, Delivered: synced})
 	}
 }
 
-// resumeDownloads fetches a contact's attachments that are waiting,
-// once the contact is reachable: offers that came through the mailbox
-// while they were offline, and downloads that broke off.
-func (s *Service) resumeDownloads(peerID string) {
-	msgs, err := s.st.Messages(peerID, 0, 300)
+// resumeDownloads fetches the attachments a device holds that are
+// waiting, once it's reachable: offers that came through the mailbox
+// while it was offline, and downloads that broke off.
+func (s *Service) resumeDownloads(device string) {
+	account := s.accountFor(device)
+	if account == s.AccountID() {
+		return // another device of this account: files on request only
+	}
+	msgs, err := s.st.Messages(account, 0, 300)
 	if err != nil {
 		return
 	}
 	for _, m := range msgs {
 		a := m.Attachment
-		if m.Outgoing || a == nil || a.State == store.TransferDone {
+		if m.Outgoing || a == nil || a.State == store.TransferDone || s.fileSource(m) != device {
 			continue
 		}
 		if a.State == store.TransferNone && !s.autoDownload(m) {

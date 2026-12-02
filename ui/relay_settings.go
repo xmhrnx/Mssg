@@ -112,9 +112,12 @@ func (r *relaySettings) view() giode.Element {
 	for _, st := range states {
 		items = append(items, r.row(st))
 	}
-	items = append(items, giode.Stack(giode.Styles{Width: -1, Gap: 8, Padding: giode.Inset{Top: 4, Bottom: 12}},
-		r.scan,
-		giode.Row(giode.Styles{Width: -1, Gap: 8, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
-			giode.Box(giode.Styles{FlexGrow: 1}, r.link), r.add_)))
+	add := []giode.Element{}
+	if !isDesktop() {
+		add = append(add, r.scan)
+	}
+	add = append(add, giode.Row(giode.Styles{Width: -1, Gap: 8, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
+		giode.Box(giode.Styles{FlexGrow: 1}, r.link), r.add_))
+	items = append(items, giode.Stack(giode.Styles{Width: -1, Gap: 8, Padding: giode.Inset{Top: 4, Bottom: 12}}, add...))
 	return section("MAILBOX RELAYS", giode.Stack(giode.Styles{Width: -1, Gap: 2}, items...))
 }

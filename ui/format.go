@@ -42,22 +42,6 @@ func sameDay(a, b time.Time) bool {
 	return ay == by && am == bm && ad == bd
 }
 
-func lastSeen(t time.Time) string {
-	if t.IsZero() {
-		return "offline"
-	}
-	d := time.Since(t)
-	switch {
-	case d < time.Minute:
-		return "last seen just now"
-	case d < time.Hour:
-		return fmt.Sprintf("last seen %d min ago", int(d.Minutes()))
-	case sameDay(t, time.Now()):
-		return "last seen today at " + t.Format("15:04")
-	}
-	return "last seen " + listTime(t)
-}
-
 func fileSize(n int64) string {
 	switch {
 	case n < 1<<10:

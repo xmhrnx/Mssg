@@ -15,8 +15,13 @@ import (
 // InviteLifetime is how long a code's token stays redeemable.
 const InviteLifetime = 24 * time.Hour
 
+// card is this account's card as given by this device: the token is
+// redeemable here only.
 func (s *Service) card(token string) wire.Card {
-	return wire.Card{Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: token, Relays: s.ownRelays()}
+	return wire.Card{
+		Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: token, Relays: s.ownRelays(),
+		Device: s.DeviceID(), Devices: s.ownDeviceList(),
+	}
 }
 
 // CreateInvite opens a wormhole with this device's card and returns the
@@ -47,8 +52,8 @@ func (s *Service) awaitReturnCard(ctx context.Context, code, token string) {
 		}
 		return
 	}
-	id, err := peer.Decode(card.PeerID)
-	if err != nil || card.Token != token || id == s.node.ID() {
+	id, err := cardDevice(card)
+	if err != nil || card.Token != token || card.PeerID == s.ID() || !cardFrom(card, id) {
 		s.ev.Logf("return card refused")
 		return
 	}
@@ -64,11 +69,11 @@ func (s *Service) RedeemInvite(ctx context.Context, code string) (store.Contact,
 	if err != nil {
 		return store.Contact{}, err
 	}
-	id, err := peer.Decode(card.PeerID)
-	if err != nil {
+	id, err := cardDevice(card)
+	if err != nil || !cardFrom(card, id) {
 		return store.Contact{}, fmt.Errorf("the invite has a bad address")
 	}
-	if id == s.node.ID() {
+	if card.PeerID == s.ID() {
 		return store.Contact{}, fmt.Errorf("that's your own code")
 	}
 	if c, err := s.st.Contact(card.PeerID); err == nil && c.Confirmed {
@@ -97,11 +102,15 @@ func (s *Service) sendReturnCard(their wire.Card) {
 	}
 }
 
-// AddFromCard adds a contact from their card and queues the handshake.
+// AddFromCard adds a contact from their card and queues the handshake,
+// to the device that gave the card (only it can redeem its token).
 func (s *Service) AddFromCard(card wire.Card) (store.Contact, error) {
-	id, err := peer.Decode(card.PeerID)
-	if err != nil {
-		return store.Contact{}, err
+	id, err := cardDevice(card)
+	if err != nil || !cardFrom(card, id) {
+		return store.Contact{}, fmt.Errorf("the invite has a bad address")
+	}
+	if card.PeerID == s.ID() {
+		return store.Contact{}, fmt.Errorf("that's your own code")
 	}
 	c := store.Contact{
 		PeerID:      card.PeerID,
@@ -109,18 +118,29 @@ func (s *Service) AddFromCard(card wire.Card) (store.Contact, error) {
 		Addrs:       card.Addrs,
 		Added:       time.Now(),
 		InviteToken: card.Token,
+		Devices:     card.Devices,
 	}
 	if err := s.addContact(c); err != nil {
 		return store.Contact{}, err
 	}
 	s.node.AddAddrs(id, card.Addrs)
 	s.learnRelays(card.PeerID, c.Name, card.Relays)
-	s.queue("contact:"+card.PeerID, card.PeerID, wire.Frame{
+	s.queueDevice("contact:"+card.PeerID+"@"+id.String(), id.String(), wire.Frame{
 		Type:    wire.TContactRequest,
-		Card:    &wire.Card{Version: 1, PeerID: s.ID(), Name: s.Profile().Name, Addrs: s.node.Addrs(), Token: card.Token, Relays: s.ownRelays()},
+		Card:    ptr(s.card(card.Token)),
 		Profile: s.wireProfile(),
 	})
 	return s.st.Contact(card.PeerID)
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// cardDevice is the device that gave a card.
+func cardDevice(card wire.Card) (peer.ID, error) {
+	if card.Device != "" {
+		return peer.Decode(card.Device)
+	}
+	return peer.Decode(card.PeerID)
 }
 
 // MyCard returns this device's card with a fresh invite token, for

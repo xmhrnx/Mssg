@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -13,9 +14,45 @@ import (
 	"github.com/xmhrnx/mssg/internal/wire"
 )
 
-// queue stores a frame for delivery and wakes the outbox. An item with
-// the same ID replaces the waiting one (a newer profile, say).
-func (s *Service) queue(id, peerID string, f wire.Frame) {
+// queue stores a frame for every device of an account (a contact, or
+// with this account's ID its other devices), each copy under id@device,
+// and wakes the outbox. An item with the same ID replaces the waiting
+// one (a newer profile, say).
+func (s *Service) queue(id, account string, f wire.Frame) {
+	for _, d := range s.devicesOf(account) {
+		s.queueDevice(id+"@"+d, d, f)
+	}
+}
+
+// queueSiblings sends a frame to this account's other devices.
+func (s *Service) queueSiblings(id string, f wire.Frame) {
+	for _, d := range s.siblings() {
+		s.queueDevice(id+"@"+d, d, f)
+	}
+}
+
+// syncSiblings tells this account's other devices what changed here.
+func (s *Service) syncSiblings(id string, sy *wire.Sync) {
+	s.queueSiblings(id, wire.Frame{Type: wire.TSync, Sync: sy})
+}
+
+// prove attaches the account's signed device list to a frame, so the
+// receiver can tell a linked device speaks for the account.
+func (s *Service) prove(f *wire.Frame) {
+	if f.Devices == nil {
+		f.Devices = s.ownDeviceList()
+	}
+}
+
+// dequeueMessage drops every queued copy of a message.
+func (s *Service) dequeueMessage(id string) {
+	s.st.Dequeue("msg:" + id)
+	s.st.DequeuePrefix("msg:" + id + "@")
+}
+
+// queueDevice queues a frame for one device.
+func (s *Service) queueDevice(id, peerID string, f wire.Frame) {
+	s.prove(&f)
 	b, err := json.Marshal(f)
 	if err != nil {
 		s.ev.Logf("queue %s: %v", id, err)
@@ -128,9 +165,11 @@ func (s *Service) deliverTo(peerID string) {
 }
 
 // delivered records what a peer's reply to a queued frame means.
-func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
+func (s *Service) delivered(device string, f wire.Frame, reply wire.Frame) {
+	peerID := s.accountFor(device)
 	switch f.Type {
 	case wire.TMessage:
+		before, _ := s.st.Message(f.Message.ID)
 		m, err := s.st.UpdateMessage(f.Message.ID, func(m *store.Message) {
 			m.Unsent = false
 			if m.Status < store.StatusDelivered {
@@ -139,10 +178,16 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 		})
 		if err == nil {
 			s.emitMessage(m)
+			if before.Status < store.StatusDelivered && m.Peer == peerID {
+				s.syncSiblings("sync-delivered:"+m.ID, &wire.Sync{Peer: m.Peer, Delivered: []string{m.ID}})
+			}
 		}
 	case wire.TContactRequest:
 		if reply.Type != wire.TContactOK {
 			return
+		}
+		if reply.Profile != nil && reply.Profile.Devices != nil {
+			s.learnDevices(peerID, reply.Profile.Devices)
 		}
 		c, err := s.st.UpdateContact(peerID, func(c *store.Contact) {
 			c.Confirmed = true
@@ -153,8 +198,11 @@ func (s *Service) delivered(peerID string, f wire.Frame, reply wire.Frame) {
 		})
 		if err != nil {
 			s.ev.Logf("confirm contact: %v", err)
-		} else if reply.Profile != nil {
-			s.learnRelays(peerID, c.Name, reply.Profile.Relays)
+		} else {
+			if reply.Profile != nil {
+				s.learnRelays(peerID, c.Name, reply.Profile.Relays)
+			}
+			s.syncContact(peerID)
 		}
 		s.emitContacts()
 	}
@@ -200,30 +248,41 @@ func (s *Service) recoverOutbox() {
 	if err != nil {
 		return
 	}
+	items, err := s.st.Outbox("")
+	if err != nil {
+		return
+	}
+	queued := map[string]bool{}
+	for _, it := range items {
+		queued[it.ID] = true
+	}
 	for _, c := range cs {
-		queued := map[string]bool{}
-		items, err := s.st.Outbox(c.PeerID)
-		if err != nil {
-			continue
-		}
-		for _, it := range items {
-			queued[it.ID] = true
-		}
 		msgs, err := s.st.Messages(c.PeerID, 0, 500)
 		if err != nil {
 			continue
 		}
 		for _, m := range msgs {
-			if m.Outgoing && m.Kind != store.KindCall && m.Status == store.StatusPending && !queued["msg:"+m.ID] {
+			mine := m.FromDevice == "" || m.FromDevice == s.DeviceID()
+			if mine && m.Outgoing && m.Kind != store.KindCall && m.Status == store.StatusPending && !queuedPrefix(queued, "msg:"+m.ID) {
 				s.queue("msg:"+m.ID, m.Peer, wire.Frame{Type: wire.TMessage, Message: toWire(m)})
 			}
 		}
 	}
 }
 
+func queuedPrefix(queued map[string]bool, prefix string) bool {
+	for id := range queued {
+		if id == prefix || strings.HasPrefix(id, prefix+"@") {
+			return true
+		}
+	}
+	return false
+}
+
 // refused records a frame the peer turned down for good.
-func (s *Service) refused(peerID string, f wire.Frame, reason string) {
-	s.ev.Logf("%s refused %s: %s", peerID, f.Type, reason)
+func (s *Service) refused(device string, f wire.Frame, reason string) {
+	peerID := s.accountFor(device)
+	s.ev.Logf("%s refused %s: %s", device, f.Type, reason)
 	switch f.Type {
 	case wire.TMessage:
 		if m, err := s.st.UpdateMessage(f.Message.ID, func(m *store.Message) { m.Status = store.StatusFailed }); err == nil {
@@ -241,6 +300,7 @@ func (s *Service) exchange(ctx context.Context, p peer.ID, f wire.Frame) (wire.F
 	if f.Type == wire.TContactRequest {
 		proto = InviteProtocol
 	}
+	s.prove(&f)
 	st, err := s.node.NewStream(ctx, p, proto)
 	if err != nil {
 		return wire.Frame{}, err

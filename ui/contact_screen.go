@@ -115,10 +115,6 @@ func (s *contactScreen) delete() {
 
 func (s *contactScreen) content() giode.Element {
 	c, _ := s.a.contactByID(s.peer)
-	status := lastSeen(c.LastSeen)
-	if s.a.online[c.PeerID] {
-		status = "online"
-	}
 	safety := giode.Stack(giode.Styles{Width: -1, Gap: 10, Padding: giode.UniformInset(16), Background: "theme.surface", BorderRadius: 16},
 		giode.Row(giode.Styles{Gap: 8, Align: giode.AlignCenter}, icon("shield-check", 18, "theme.success"),
 			text("Safety number", fsBody, "theme.text", giode.FontWeightSemiBold)),
@@ -126,10 +122,9 @@ func (s *contactScreen) content() giode.Element {
 		text("Compare these numbers with the ones on "+c.Name+"'s screen. If they match, your conversation is end-to-end encrypted with no one in between.", fsSmall, "theme.muted"),
 	)
 	body := giode.Stack(giode.Styles{Width: -1, MaxWidth: 560, Gap: 22, Align: giode.AlignCenter, Padding: giode.Inset{Left: 16, Right: 16, Bottom: 40}},
-		s.a.avatarView(c.Name, c.Avatar, 112, s.a.online[c.PeerID]),
+		s.a.avatarView(c.Name, c.Avatar, 112),
 		giode.Stack(giode.Styles{Gap: 4, Align: giode.AlignCenter},
 			text(c.Name, fsHuge-2, "theme.text", giode.FontWeightBold),
-			text(status, fsSmall, "theme.muted"),
 			s.edit),
 		giode.Row(giode.Styles{Gap: 18, Justify: giode.JustifyCenter},
 			labeledTile(s.message, "Message"), labeledTile(s.voice, "Voice"), labeledTile(s.video, "Video")),

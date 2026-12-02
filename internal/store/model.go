@@ -66,6 +66,9 @@ type Contact struct {
 	InviteToken string `json:"token,omitempty"`
 	Unread      int    `json:"unread"`
 	Muted       bool   `json:"muted"`
+	// Devices are the contact's devices, signed by their account key;
+	// nil for an account with one device (its ID is the account's).
+	Devices *DeviceList `json:"devices,omitempty"`
 	// Nickname is what this user calls the contact ("Mom"), shown in
 	// place of the name the contact chose.
 	Nickname string `json:"nickname,omitempty"`
@@ -77,6 +80,47 @@ type Contact struct {
 	LegacyRelayURL   string `json:"relayURL,omitempty"`
 	LegacyRelayToken string `json:"relayToken,omitempty"`
 	LegacyRelayPin   string `json:"relayPin,omitempty"`
+}
+
+// DeviceList is an account's devices, signed by the account key, so a
+// contact can tell which devices speak for the account.
+type DeviceList struct {
+	Account string   `json:"account"`
+	Devices []Device `json:"devices"`
+	Rev     int64    `json:"rev"`
+	Sig     []byte   `json:"sig,omitempty"`
+}
+
+// Device is one device of an account.
+type Device struct {
+	ID    string `json:"id"` // its libp2p peer ID
+	Name  string `json:"name,omitempty"`
+	Added int64  `json:"added,omitempty"`
+}
+
+// IDs lists the devices' peer IDs.
+func (l *DeviceList) IDs() []string {
+	if l == nil {
+		return nil
+	}
+	out := make([]string, len(l.Devices))
+	for i, d := range l.Devices {
+		out[i] = d.ID
+	}
+	return out
+}
+
+// Has reports whether a device is on the list.
+func (l *DeviceList) Has(id string) bool {
+	if l == nil {
+		return false
+	}
+	for _, d := range l.Devices {
+		if d.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // RelayLink is a mailbox relay.
@@ -136,6 +180,9 @@ type Message struct {
 	// Hidden marks a message this user deleted for themselves: it shows
 	// as deleted, keeping its content (and file) so it can be restored.
 	Hidden bool `json:"hidden,omitempty"`
+	// FromDevice is the device that sent the message (and holds its
+	// file); empty for the account's only device.
+	FromDevice string `json:"fromDevice,omitempty"`
 	// Rev increases on every local change, for the UI's row cache.
 	Rev int `json:"-"`
 }

@@ -10,21 +10,30 @@ import (
 	"github.com/xmhrnx/mssg/internal/mediakit"
 )
 
-// onboardingScreen asks for a name (and optionally a photo) on first run.
+// onboardingScreen sets up a device on first run: a new account with a
+// name (and optionally a photo), or the account on another device.
 type onboardingScreen struct {
-	a      *App
-	name   *giode.InputElement
-	photo  *giode.PressableElement
-	cont   *giode.ButtonElement
-	avatar []byte
-	err    string
-	scroll *giode.ScrollElement
+	a       *App
+	name    *giode.InputElement
+	photo   *giode.PressableElement
+	cont    *giode.ButtonElement
+	linkBtn *giode.ButtonElement
+	link    *linkWait
+	linking bool
+	avatar  []byte
+	err     string
+	scroll  *giode.ScrollElement
 }
 
 func newOnboardingScreen(a *App) *onboardingScreen {
 	s := &onboardingScreen{a: a}
 	s.name = textField("Your name").Submit(func(string) { s.finish() })
 	s.cont = primaryButton("Get started", s.finish)
+	s.link = newLinkWait(a, func() { s.linking = false })
+	s.linkBtn = secondaryButton("I already use Mssg on another device", func() {
+		s.linking = true
+		s.link.start()
+	}).Icon(icon("monitor-smartphone", 18, "theme.text"))
 	s.scroll = giode.Scroll(s.content, giode.Styles{Width: -1, Height: -1})
 	s.photo = giode.Pressable(func(st giode.PressState) giode.Element { return s.photoView(st) }).
 		Label("Choose a profile photo").OnClick(func(giode.ClickEvent) { go s.pickPhoto() })
@@ -66,7 +75,7 @@ func (s *onboardingScreen) finish() {
 	s.cont.Loading(true)
 	avatar := s.avatar
 	go func() {
-		err := s.a.svc.SetProfile(name, avatar)
+		err := s.a.svc.CreateAccount(name, avatar, deviceName())
 		if err == nil && (giode.IsPlatform(giode.PlatformAndroid) || isDesktop()) {
 			// Android stops apps in the background; staying online (a
 			// small ongoing notification) is what lets messages and calls
@@ -115,8 +124,13 @@ func (s *onboardingScreen) content() giode.Element {
 	features := giode.Stack(giode.Styles{Gap: 14, Width: -1},
 		feature("lock", "End-to-end encrypted", "Only you and the person you talk to can read it."),
 		feature("wifi", "Peer to peer", "Messages, files and calls go straight between devices."),
-		feature("key-round", "No accounts", "Your identity is a key that never leaves this device."),
+		feature("key-round", "No phone number", "Your identity is a key that stays on your own devices."),
 	)
+	if s.linking {
+		return giode.Stack(giode.Styles{Width: -1, Align: giode.AlignCenter, Padding: giode.Inset{Top: 40, Bottom: 32, Left: 24, Right: 24}},
+			giode.Stack(giode.Styles{Width: -1, MaxWidth: 440, Gap: 24, Align: giode.AlignCenter},
+				logoMark(64), s.link.view()))
+	}
 	form := []giode.Element{
 		giode.Row(giode.Styles{Justify: giode.JustifyCenter, Width: -1}, s.photo),
 		s.name,
@@ -124,7 +138,12 @@ func (s *onboardingScreen) content() giode.Element {
 	if s.err != "" {
 		form = append(form, text(s.err, fsSmall, "theme.danger"))
 	}
-	form = append(form, s.cont)
+	form = append(form, s.cont,
+		giode.Row(giode.Styles{Width: -1, Gap: 10, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
+			giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline})),
+			text("or", fsSmall, "theme.muted"),
+			giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline}))),
+		s.linkBtn)
 	return giode.Stack(giode.Styles{Width: -1, Align: giode.AlignCenter, Padding: giode.Inset{Top: 48, Bottom: 32, Left: 24, Right: 24}},
 		giode.Stack(giode.Styles{Width: -1, MaxWidth: 440, Gap: 28, Align: giode.AlignCenter},
 			logoMark(84),

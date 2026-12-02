@@ -161,7 +161,14 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 func (n *Node) Close() error {
 	n.cancel()
 	if n.mdns != nil {
-		n.mdns.Close()
+		// libp2p's mDNS can block closing (a stuck zeroconf reader);
+		// don't let it hold the rest up.
+		done := make(chan struct{})
+		go func() { n.mdns.Close(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
 	}
 	n.DHT.Close()
 	return n.Host.Close()

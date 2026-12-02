@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"sort"
 	"time"
 
 	"github.com/xmhrnx/giode"
@@ -133,8 +134,10 @@ func (s *chatScreen) loadOlder() {
 	s.loading = true
 	peer, gen := s.peer, s.gen
 	var before uint64
-	if len(s.msgs) > 0 {
-		before = s.msgs[0].Seq
+	for _, m := range s.msgs {
+		if before == 0 || m.Seq < before {
+			before = m.Seq
+		}
 	}
 	go func() {
 		page, err := s.a.svc.Messages(peer, before, pageSize)
@@ -160,7 +163,11 @@ func (s *chatScreen) loadOlder() {
 	}()
 }
 
+// reindex orders the conversation by time (messages from another device
+// of the account, or a mailbox, can arrive after newer ones) and maps
+// IDs to positions.
 func (s *chatScreen) reindex() {
+	sort.SliceStable(s.msgs, func(i, j int) bool { return s.msgs[i].Time.Before(s.msgs[j].Time) })
 	s.index = make(map[string]int, len(s.msgs))
 	for i, m := range s.msgs {
 		s.index[m.ID] = i
@@ -201,6 +208,9 @@ func (s *chatScreen) onMessage(m store.Message) {
 	s.msgs = append(s.msgs, m)
 	s.index[m.ID] = len(s.msgs) - 1
 	s.dirty = true
+	if n := len(s.msgs); n > 1 && m.Time.Before(s.msgs[n-2].Time) {
+		s.reindex()
+	}
 	if m.Outgoing {
 		s.list.ScrollToBottom()
 	}
@@ -273,7 +283,7 @@ func (s *chatScreen) emptyChat(c store.Contact) giode.Element {
 		note = "Waiting to reach " + c.Name + ". You can write now; messages are delivered once you're both online."
 	}
 	return giode.Stack(giode.Styles{Gap: 12, Align: giode.AlignCenter, MaxWidth: 300, Padding: giode.UniformInset(24)},
-		s.a.avatarView(c.Name, c.Avatar, 84, false),
+		s.a.avatarView(c.Name, c.Avatar, 84),
 		text(c.Name, fsTitle, "theme.text", giode.FontWeightSemiBold),
 		giode.Row(giode.Styles{Gap: 6, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap, Padding: giode.SymmetricInset(10, 4),
 			BorderRadius: 999, Background: "theme.surface"},
@@ -283,21 +293,17 @@ func (s *chatScreen) emptyChat(c store.Contact) giode.Element {
 }
 
 func (s *chatScreen) header(c store.Contact) giode.Element {
-	status, color := lastSeen(c.LastSeen), "theme.muted"
+	status, color := "", "theme.muted"
 	switch {
 	case s.a.isTyping(c.PeerID):
 		status, color = "typing…", "theme.primary"
-	case s.a.online[c.PeerID]:
-		status, color = "online", "theme.online"
 	case !c.Confirmed:
 		status = "connecting…"
 	}
 	s.title.Content(func(giode.PressState) giode.Element {
 		return giode.Row(giode.Styles{Gap: 10, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
-			s.a.avatarView(c.Name, c.Avatar, 40, false),
-			giode.Stack(giode.Styles{Gap: 1},
-				line(c.Name, fsBody+1, "theme.text", giode.FontWeightSemiBold),
-				line(status, fsSmall-1, color)),
+			s.a.avatarView(c.Name, c.Avatar, 40),
+			titleLines(c.Name, status, color),
 		)
 	})
 	return giode.Row(giode.Styles{
@@ -309,4 +315,15 @@ func (s *chatScreen) header(c store.Contact) giode.Element {
 		giode.Box(giode.Styles{FlexGrow: 1}, s.title),
 		s.voice, s.video,
 	)
+}
+
+// titleLines is a chat's name, with a status under it only while there
+// is one to show (typing, or still connecting).
+func titleLines(name, status, color string) giode.Element {
+	if status == "" {
+		return line(name, fsBody+1, "theme.text", giode.FontWeightSemiBold)
+	}
+	return giode.Stack(giode.Styles{Gap: 1},
+		line(name, fsBody+1, "theme.text", giode.FontWeightSemiBold),
+		line(status, fsSmall-1, color))
 }

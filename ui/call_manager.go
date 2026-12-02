@@ -31,10 +31,14 @@ const ringTimeout = 45 * time.Second
 // encrypted end to end), signaled over the contacts' libp2p channel,
 // with the phone's system call screen where there is one.
 type callManager struct {
-	a        *App
-	phase    callPhase
-	id       string
-	peer     string
+	a     *App
+	phase callPhase
+	id    string
+	peer  string
+	// device is the other side's device in the call: the one that
+	// answered, or rang this one. Empty while an outgoing call rings on
+	// all of the contact's devices.
+	device   string
 	video    bool
 	outgoing bool
 	offer    string
@@ -171,9 +175,6 @@ func (m *callManager) start(peer string, video bool) {
 		m.a.toasts.Show(giode.ToastWarning, "You're already in a call")
 		return
 	}
-	if !m.a.online[peer] {
-		m.a.toasts.Show(giode.ToastInfo, "Trying to reach them…")
-	}
 	m.reset(peer, video, true)
 	m.id = telecom.NewID()
 	m.phase, m.status = callOutgoing, "Calling…"
@@ -198,7 +199,7 @@ func (m *callManager) start(peer string, video bool) {
 			return // hung up while gathering: don't ring them
 		}
 		if err == nil {
-			err = m.a.svc.SendCall(ctx, peer, wire.Call{ID: id, Action: wire.CallOffer, Video: video, SDP: offer})
+			err = m.a.svc.SendCall(ctx, peer, "", wire.Call{ID: id, Action: wire.CallOffer, Video: video, SDP: offer})
 		}
 		if err != nil {
 			m.a.g.Post(func() { m.failed(gen, err) })
@@ -240,12 +241,33 @@ func (m *callManager) failed(gen int, err error) {
 }
 
 func (m *callManager) sendCandidate(cand string) {
-	peer, id := m.peer, m.id
+	peer, device, id := m.peer, m.device, m.id
 	go func() {
 		ctx, cancel := context.WithTimeout(m.a.ctx(), 15*time.Second)
 		defer cancel()
-		m.a.svc.SendCall(ctx, peer, wire.Call{ID: id, Action: wire.CallCandidate, SDP: cand})
+		m.a.svc.SendCall(ctx, peer, device, wire.Call{ID: id, Action: wire.CallCandidate, SDP: cand})
 	}()
+}
+
+// stopOthers stops the call ringing on the contact's other devices
+// when one of them turned it down.
+func (m *callManager) stopOthers() {
+	if m.outgoing && m.device == "" {
+		m.signal(wire.CallEnd)
+	}
+}
+
+// endElsewhere stops the contact's other devices ringing once one of
+// them answered.
+func (m *callManager) endElsewhere(peer, answered, id string) {
+	ctx, cancel := context.WithTimeout(m.a.ctx(), 15*time.Second)
+	defer cancel()
+	for _, d := range m.a.svc.Devices(peer) {
+		if d != answered {
+			go m.a.svc.SendCall(ctx, peer, d, wire.Call{ID: id, Action: wire.CallEnd, Elsewhere: true})
+		}
+	}
+	<-ctx.Done()
 }
 
 // addCandidate applies a remote candidate, or keeps it until the remote
@@ -276,19 +298,19 @@ func (m *callManager) remoteReady() {
 	delete(m.early, m.id)
 }
 
-// onSignal handles a call frame from a contact.
-func (m *callManager) onSignal(peer string, c wire.Call) {
+// onSignal handles a call frame from one of a contact's devices.
+func (m *callManager) onSignal(peer, device string, c wire.Call) {
 	switch c.Action {
 	case wire.CallOffer:
-		m.incoming(peer, c)
+		m.incoming(peer, device, c)
 		return
 	case wire.CallCandidate:
-		if peer == m.peer || m.phase == callIdle {
+		if (peer == m.peer && (m.device == "" || device == m.device)) || m.phase == callIdle {
 			m.addCandidate(c.ID, c.SDP)
 		}
 		return
 	}
-	if peer != m.peer || c.ID != m.id {
+	if peer != m.peer || c.ID != m.id || (m.device != "" && device != m.device && c.Action != wire.CallAnswer) {
 		return
 	}
 	switch c.Action {
@@ -300,6 +322,8 @@ func (m *callManager) onSignal(peer string, c wire.Call) {
 		if m.phase != callOutgoing {
 			return
 		}
+		m.device = device
+		go m.endElsewhere(peer, device, m.id)
 		m.stopRinging()
 		m.phase, m.status = callConnecting, "Connecting…"
 		if call := m.call.Load(); call != nil {
@@ -310,14 +334,19 @@ func (m *callManager) onSignal(peer string, c wire.Call) {
 			m.remoteReady()
 		}
 	case wire.CallReject:
+		m.stopOthers()
 		m.log(store.CallInfo{Video: m.video, Declined: true})
 		m.finish("Declined")
 	case wire.CallBusy:
+		m.stopOthers()
 		m.log(store.CallInfo{Video: m.video, Reason: "busy"})
 		m.finish("Busy on another call")
 	case wire.CallEnd:
-		switch m.phase {
-		case callIncoming:
+		switch {
+		case c.Elsewhere && m.phase == callIncoming:
+			telecom.ReportEnded(m.id, telecom.AnsweredElsewhere)
+			m.finish("")
+		case m.phase == callIncoming:
 			m.log(store.CallInfo{Video: m.video, Missed: true})
 			telecom.ReportEnded(m.id, telecom.RemoteEnded)
 			m.finish("")
@@ -331,9 +360,9 @@ func (m *callManager) onSignal(peer string, c wire.Call) {
 	}
 }
 
-func (m *callManager) incoming(peer string, c wire.Call) {
+func (m *callManager) incoming(peer, device string, c wire.Call) {
 	if m.phase != callIdle {
-		go m.a.svc.SendCall(m.a.ctx(), peer, wire.Call{ID: c.ID, Action: wire.CallBusy})
+		go m.a.svc.SendCall(m.a.ctx(), peer, device, wire.Call{ID: c.ID, Action: wire.CallBusy})
 		return
 	}
 	contact, ok := m.a.contactByID(peer)
@@ -341,13 +370,14 @@ func (m *callManager) incoming(peer string, c wire.Call) {
 		return
 	}
 	m.reset(peer, c.Video, false)
+	m.device = device
 	m.id, m.offer = c.ID, c.SDP
 	m.phase, m.status = callIncoming, "Incoming call"
 	if c.Video {
 		m.status = "Incoming video call"
 	}
 	m.remote = c.Video
-	go m.a.svc.SendCall(m.a.ctx(), peer, wire.Call{ID: c.ID, Action: wire.CallRing})
+	go m.a.svc.SendCall(m.a.ctx(), peer, device, wire.Call{ID: c.ID, Action: wire.CallRing})
 	err := telecom.ReportIncoming(m.a.ctx(), telecom.Call{ID: c.ID, Handle: peer, Name: contact.Name, Video: c.Video})
 	m.systemRang = err == nil
 	if err != nil {
@@ -377,7 +407,7 @@ func (m *callManager) accept() {
 	if m.video {
 		m.openCamera()
 	}
-	gen, peer, id, offer := m.gen, m.peer, m.id, m.offer
+	gen, peer, device, id, offer := m.gen, m.peer, m.device, m.id, m.offer
 	go func() {
 		ctx, cancel := context.WithTimeout(m.a.ctx(), 40*time.Second)
 		defer cancel()
@@ -402,7 +432,7 @@ func (m *callManager) accept() {
 				m.remoteReady()
 			}
 		})
-		if err := m.a.svc.SendCall(ctx, peer, wire.Call{ID: id, Action: wire.CallAnswer, SDP: answer}); err != nil {
+		if err := m.a.svc.SendCall(ctx, peer, device, wire.Call{ID: id, Action: wire.CallAnswer, SDP: answer}); err != nil {
 			m.a.g.Post(func() { m.failed(gen, err) })
 		}
 	}()
@@ -455,11 +485,11 @@ func (m *callManager) onState(gen int, s rtc.State) {
 
 // signal sends a call frame to the other side without waiting.
 func (m *callManager) signal(action wire.CallAction) {
-	peer, id := m.peer, m.id
+	peer, device, id, cam := m.peer, m.device, m.id, m.camOn
 	go func() {
 		ctx, cancel := context.WithTimeout(m.a.ctx(), 15*time.Second)
 		defer cancel()
-		m.a.svc.SendCall(ctx, peer, wire.Call{ID: id, Action: action, Video: m.camOn})
+		m.a.svc.SendCall(ctx, peer, device, wire.Call{ID: id, Action: action, Video: cam})
 	}()
 }
 
@@ -482,7 +512,7 @@ func (m *callManager) log(info store.CallInfo) {
 
 func (m *callManager) reset(peer string, video, outgoing bool) {
 	m.bump()
-	m.peer, m.video, m.outgoing = peer, video, outgoing
+	m.peer, m.device, m.video, m.outgoing = peer, "", video, outgoing
 	m.started = time.Time{}
 	m.muted, m.remote, m.remoteSet = false, false, false
 	m.systemRang, m.systemAnswered = false, false

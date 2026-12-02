@@ -37,9 +37,14 @@ func newChatsScreen(a *App) *chatsScreen {
 	s.settings = iconButton("settings", 22, "Settings", func() { a.push(route{screen: screenSettings}) })
 	s.fab = roundAction("plus", 58, "New chat", gradientMine, func() { a.addContact.show(addModeShare) })
 	s.share = primaryButton("Show my invite code", func() { a.addContact.show(addModeShare) }).Icon(icon("user-plus", 18, "#FFFFFF"))
-	s.enter = secondaryButton("Scan a friend's code", func() {
-		a.scanner.show("Scan your contact's code", a.handleLink)
-	}).Icon(icon("camera", 18, "theme.text"))
+	if isDesktop() {
+		// Computers type the code; scanning is for phones.
+		s.enter = secondaryButton("Enter a friend's code", func() { a.addContact.show(addModeEnter) }).Icon(icon("keyboard", 18, "theme.text"))
+	} else {
+		s.enter = secondaryButton("Scan a friend's code", func() {
+			a.scanner.show("Scan your contact's code", a.handleLink)
+		}).Icon(icon("camera", 18, "theme.text"))
+	}
 	return s
 }
 
@@ -114,10 +119,17 @@ func (s *chatsScreen) empty() giode.Element {
 					icon("sparkles", 34, "#FFFFFF"))),
 			giode.Stack(giode.Styles{Gap: 8, Align: giode.AlignCenter},
 				text("Start your first chat", fsTitle+2, "theme.text", giode.FontWeightBold),
-				giode.Text("Show your code to a friend, or scan theirs. It introduces your two phones once; after that you talk directly.",
+				giode.Text(emptyHint(),
 					giode.Styles{FontSize: fsSmall + 1, Color: "theme.muted", TextAlign: giode.TextAlignCenter, LineHeight: 20}),
 			),
 			giode.Stack(giode.Styles{Gap: 10, Width: -1}, s.share, s.enter),
 		),
 	)
+}
+
+func emptyHint() string {
+	if isDesktop() {
+		return "Show your code to a friend, or enter theirs. It introduces you once; after that you talk directly."
+	}
+	return "Show your code to a friend, or scan theirs. It introduces you once; after that you talk directly."
 }

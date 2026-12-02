@@ -39,7 +39,9 @@ const (
 	TDelivered Type = "delivered"
 	// TDelete withdraws messages the sender deleted for everyone.
 	TDelete Type = "delete"
-	TError  Type = "error"
+	// TSync keeps an account's own devices in step.
+	TSync  Type = "sync"
+	TError Type = "error"
 )
 
 // Relay is a mailbox relay: where to leave messages for a peer.
@@ -57,6 +59,10 @@ type Card struct {
 	Addrs   []string `json:"addrs,omitempty"`
 	Token   string   `json:"token,omitempty"`
 	Relays  []Relay  `json:"relays,omitempty"`
+	// Device is the device that issued the card (PeerID is the account);
+	// Devices the account's signed device list.
+	Device  string            `json:"device,omitempty"`
+	Devices *store.DeviceList `json:"devices,omitempty"`
 	// ReturnCode is a wormhole code the inviter waits on, for the other
 	// side to send its own card back: the inviter learns who redeemed
 	// its code even when nothing can reach it directly.
@@ -65,10 +71,58 @@ type Card struct {
 
 // Profile is a peer's display name, picture and mailbox.
 type Profile struct {
-	Name   string  `json:"name"`
-	Avatar []byte  `json:"avatar,omitempty"`
-	Rev    int64   `json:"rev"`
-	Relays []Relay `json:"relays,omitempty"`
+	Name    string            `json:"name"`
+	Avatar  []byte            `json:"avatar,omitempty"`
+	Rev     int64             `json:"rev"`
+	Relays  []Relay           `json:"relays,omitempty"`
+	Devices *store.DeviceList `json:"devices,omitempty"`
+}
+
+// Sync keeps an account's devices in step: what one device sent, read,
+// added or removed, and the history a newly linked device starts with.
+type Sync struct {
+	Peer      string         `json:"peer,omitempty"` // the contact it's about
+	Sent      *Message       `json:"sent,omitempty"`
+	Read      []string       `json:"read,omitempty"`
+	Delivered []string       `json:"delivered,omitempty"`
+	Contact   *store.Contact `json:"contact,omitempty"`
+	Removed   bool           `json:"removed,omitempty"`
+	History   []Past         `json:"history,omitempty"`
+	Deleted   []string       `json:"deleted,omitempty"` // deleted for everyone
+	Profile   *Profile       `json:"profile,omitempty"`
+	// Relays, when set, are the account's mailboxes (SetRelays true).
+	Relays    []store.RelayLink `json:"relays,omitempty"`
+	SetRelays bool              `json:"setRelays,omitempty"`
+}
+
+// Past is a message of the history sent to a newly linked device.
+type Past struct {
+	Message
+	Outgoing bool   `json:"out,omitempty"`
+	Status   int    `json:"status,omitempty"`
+	From     string `json:"fromDevice,omitempty"`
+	Hidden   bool   `json:"hidden,omitempty"`
+	Deleted  bool   `json:"deleted,omitempty"`
+}
+
+// LinkRequest is what a new device offers through the wormhole: who it
+// is, and the code it waits on for the account.
+type LinkRequest struct {
+	Device     string   `json:"device"`
+	Name       string   `json:"name"`
+	Addrs      []string `json:"addrs,omitempty"`
+	ReturnCode string   `json:"ret"`
+}
+
+// LinkBundle is what the approving device sends back: the account.
+type LinkBundle struct {
+	AccountKey []byte            `json:"accountKey"`
+	Profile    Profile           `json:"profile"`
+	Devices    store.DeviceList  `json:"devices"`
+	Contacts   []store.Contact   `json:"contacts"`
+	Relays     []store.RelayLink `json:"relays,omitempty"`
+	From       string            `json:"from"` // the approving device
+	FromAddrs  []string          `json:"fromAddrs,omitempty"`
 }
 
 // Message is a chat message as sent; attachments carry no local path.
@@ -103,6 +157,9 @@ type Call struct {
 	Action CallAction `json:"action"`
 	Video  bool       `json:"video,omitempty"`
 	SDP    string     `json:"sdp,omitempty"`
+	// Elsewhere, on a CallEnd, tells a device that rang that another
+	// device of the same account answered.
+	Elsewhere bool `json:"elsewhere,omitempty"`
 }
 
 // Frame is one unit on a message stream.
@@ -113,7 +170,11 @@ type Frame struct {
 	Message *Message `json:"msg,omitempty"`
 	IDs     []string `json:"ids,omitempty"`
 	Call    *Call    `json:"call,omitempty"`
-	Error   string   `json:"err,omitempty"`
+	Sync    *Sync    `json:"sync,omitempty"`
+	// Devices, on frames from a linked device, proves it speaks for the
+	// account: the account's signed device list.
+	Devices *store.DeviceList `json:"devices,omitempty"`
+	Error   string            `json:"err,omitempty"`
 }
 
 // FileRequest asks a peer for an attachment's bytes from Offset.

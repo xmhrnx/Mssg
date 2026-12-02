@@ -147,6 +147,40 @@ func (st *Store) Identity() ([]byte, error) {
 // SaveIdentity saves the node's marshalled private key.
 func (st *Store) SaveIdentity(k []byte) error { return st.putMeta("identity", k) }
 
+// Account returns the account's marshalled private key, ErrNotFound
+// before the device has an account.
+func (st *Store) Account() ([]byte, error) {
+	var k []byte
+	err := st.getMeta("account", &k)
+	return k, err
+}
+
+// SaveAccount saves the account's marshalled private key.
+func (st *Store) SaveAccount(k []byte) error { return st.putMeta("account", k) }
+
+// Devices returns the account's signed device list.
+func (st *Store) Devices() (DeviceList, error) {
+	var l DeviceList
+	err := st.getMeta("devices", &l)
+	return l, err
+}
+
+// SaveDevices saves the account's device list.
+func (st *Store) SaveDevices(l DeviceList) error { return st.putMeta("devices", l) }
+
+// DeviceAddrs returns the last known addresses of a device: a
+// contact's, or another of this account's.
+func (st *Store) DeviceAddrs(id string) []string {
+	var addrs []string
+	st.getMeta("addrs/"+id, &addrs)
+	return addrs
+}
+
+// SaveDeviceAddrs remembers a device's addresses.
+func (st *Store) SaveDeviceAddrs(id string, addrs []string) error {
+	return st.putMeta("addrs/"+id, addrs)
+}
+
 // ListenPort returns the port this device listens on, 0 before the first run.
 func (st *Store) ListenPort() int {
 	var port int
@@ -437,6 +471,24 @@ func (st *Store) UpdateQueued(read OutboxItem, next *OutboxItem) (bool, error) {
 		return st.put(tx, b, bOutbox, []byte(read.ID), *next)
 	})
 	return changed, err
+}
+
+// DequeuePrefix removes the outbox items whose IDs start with prefix.
+func (st *Store) DequeuePrefix(prefix string) error {
+	return st.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bOutbox)
+		var keys [][]byte
+		c := b.Cursor()
+		for k, _ := c.Seek([]byte(prefix)); k != nil && bytes.HasPrefix(k, []byte(prefix)); k, _ = c.Next() {
+			keys = append(keys, append([]byte(nil), k...))
+		}
+		for _, k := range keys {
+			if err := b.Delete(k); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // Dequeue removes an outbox item.

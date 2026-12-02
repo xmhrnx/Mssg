@@ -104,7 +104,7 @@ func (s *callScreen) backdrop(name string, avatar []byte) giode.Element {
 		av = append(av, giode.Box(giode.Styles{Position: giode.PositionAbsolute, Top: giode.Flush, Left: giode.Flush,
 			Width: 148, Height: 148, BorderRadius: 999, Background: "#7C5CFF"}).Animation(s.pulse))
 	}
-	av = append(av, giode.Box(giode.Styles{Position: giode.PositionAbsolute, Top: 14, Left: 14}, s.a.avatarView(name, avatar, 120, false)))
+	av = append(av, giode.Box(giode.Styles{Position: giode.PositionAbsolute, Top: 14, Left: 14}, s.a.avatarView(name, avatar, 120)))
 	return giode.Stack(giode.Styles{Width: -1, Height: -1, Align: giode.AlignCenter, Justify: giode.JustifyCenter, Gap: 28,
 		BackgroundGradient: giode.Linear(170, "#1A1340", "#07080C")},
 		giode.Box(giode.Styles{Width: 148, Height: 148}, av...),

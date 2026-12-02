@@ -59,7 +59,7 @@ type addContactSheet struct {
 
 func newAddContactSheet(a *App) *addContactSheet {
 	s := &addContactSheet{a: a}
-	s.mode = giode.Input.Segmented("My code", "Scan or type").OnChange(func(i int) {
+	s.mode = giode.Input.Segmented("My code", enterLabel()).OnChange(func(i int) {
 		if i == 0 {
 			s.startInvite()
 		}
@@ -70,7 +70,7 @@ func newAddContactSheet(a *App) *addContactSheet {
 		a.toasts.Show(giode.ToastSuccess, "Code copied")
 	}).Icon(icon("copy", 18, "theme.text"))
 	s.share = primaryButton("Share", func() {
-		msg := "Add me on Mssg, the private messenger: open " + inviteURL(s.code) + " or type the code " + s.code + " in the app (Add contact > Scan or type)."
+		msg := "Add me on Mssg, the private messenger: open " + inviteURL(s.code) + " or type the code " + s.code + " in the app (Add contact)."
 		go func() {
 			if err := a.g.Share(context.Background(), giode.ShareText{Text: msg, Subject: "My Mssg code"}); err != nil && !isCanceled(err) {
 				a.g.Post(func() { a.toastError(err) })
@@ -239,7 +239,7 @@ func (s *addContactSheet) shareView() giode.Element {
 	case inviteDone:
 		name := s.friend.Name
 		return giode.Stack(giode.Styles{Width: -1, Gap: 16, Align: giode.AlignCenter},
-			s.a.avatarView(name, s.friend.Avatar, 72, true),
+			s.a.avatarView(name, s.friend.Avatar, 72),
 			text("You and "+name+" are connected", fsTitle, "theme.text", giode.FontWeightSemiBold),
 			s.openNew)
 	}
@@ -254,7 +254,7 @@ func (s *addContactSheet) shareView() giode.Element {
 			giode.Image(s.qr, giode.Styles{Width: 204, Height: 204, Fit: giode.FitContain}))
 	}
 	return giode.Stack(giode.Styles{Width: -1, Gap: 16, Align: giode.AlignCenter},
-		giode.Text("Let your friend scan this with their phone's camera, or with Mssg (Add contact > Scan or type). Far apart? Send it with Share, or read them the words.",
+		giode.Text("Let your friend scan this with their phone's camera, or with Mssg (Add contact). On a computer they type the words. Far apart? Send it with Share, or read them the words.",
 			giode.Styles{FontSize: fsSmall + 1, Color: "theme.muted", TextAlign: giode.TextAlignCenter, LineHeight: 20}),
 		qr,
 		codeView(s.code),
@@ -282,15 +282,27 @@ func codeView(code string) giode.Element {
 	return giode.Row(giode.Styles{Gap: 8, Justify: giode.JustifyCenter, Align: giode.AlignCenter, Width: -1}, chips...)
 }
 
-func (s *addContactSheet) enterView() giode.Element {
-	items := []giode.Element{
-		s.scan,
-		giode.Row(giode.Styles{Width: -1, Gap: 10, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
-			giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline})),
-			text("or type the code", fsSmall, "theme.muted"),
-			giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline}))),
-		s.input,
+// enterLabel names the tab for someone else's code: computers have no
+// camera scanning.
+func enterLabel() string {
+	if isDesktop() {
+		return "Enter a code"
 	}
+	return "Scan or type"
+}
+
+func (s *addContactSheet) enterView() giode.Element {
+	var items []giode.Element
+	if isDesktop() {
+		items = append(items, text("Type the words under your friend's QR code.", fsSmall+1, "theme.muted"))
+	} else {
+		items = append(items, s.scan,
+			giode.Row(giode.Styles{Width: -1, Gap: 10, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
+				giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline})),
+				text("or type the code", fsSmall, "theme.muted"),
+				giode.Box(giode.Styles{FlexGrow: 1}, giode.Divider(giode.Styles{Color: hairline}))))
+	}
+	items = append(items, s.input)
 	if s.enterErr != "" {
 		items = append(items, giode.Row(giode.Styles{Gap: 8, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap},
 			icon("circle-alert", 16, "theme.danger"),

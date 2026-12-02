@@ -35,9 +35,15 @@ type Events struct {
 	Message func(m store.Message)
 	// MessageDeleted reports a message removed from this device.
 	MessageDeleted func(peer, id string)
-	Presence       func(peer string, online bool)
 	Typing         func(peer string)
-	Call           func(peer string, c wire.Call)
+	// Call reports call signaling from one of a contact's devices.
+	Call func(peer, device string, c wire.Call)
+	// DevicesChanged reports a change to the account's devices or to
+	// its profile, made on another device.
+	DevicesChanged func()
+	// Unlinked reports that another device removed this one from the
+	// account.
+	Unlinked func()
 	// InviteRedeemed reports a contact who redeemed this device's code.
 	InviteRedeemed func(c store.Contact)
 	// Incoming reports a message from a contact, for notifications.
@@ -69,15 +75,21 @@ type Service struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu        sync.Mutex
-	contacts  map[peer.ID]bool
-	profile   store.Profile
-	settings  store.Settings
-	active    string // the open chat
-	delivery  map[string]bool
-	backoff   map[string]time.Time
-	downloads map[string]bool
-	typingAt  map[string]time.Time
+	mu sync.Mutex
+	// acct is the account key, shared by the account's devices; priv is
+	// this device's own. Before an account exists acct is nil.
+	acct        crypto.PrivKey
+	acctID      string
+	ownDevices  store.DeviceList
+	deviceIndex map[peer.ID]string // contacts' devices → their account
+	ownIndex    map[peer.ID]bool   // this account's devices
+	profile     store.Profile
+	settings    store.Settings
+	active      string // the open chat
+	delivery    map[string]bool
+	backoff     map[string]time.Time
+	downloads   map[string]bool
+	typingAt    map[string]time.Time
 
 	kick    chan struct{}
 	refresh chan struct{}
@@ -107,7 +119,6 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 		st:          opt.Store,
 		ev:          opt.Events,
 		attDir:      filepath.Join(opt.DataDir, "attachments"),
-		contacts:    map[peer.ID]bool{},
 		profile:     prof,
 		settings:    set,
 		delivery:    map[string]bool{},
@@ -130,11 +141,6 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range cs {
-		if id, err := peer.Decode(c.PeerID); err == nil {
-			s.contacts[id] = true
-		}
-	}
 	cfg := p2p.Config{}
 	if opt.Node != nil {
 		cfg = *opt.Node
@@ -149,10 +155,27 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.loadAccount(); err != nil {
+		s.node.Close()
+		return nil, err
+	}
+	if s.HasAccount() {
+		if err := s.ensureDeviceList(""); err != nil {
+			s.node.Close()
+			return nil, err
+		}
+	}
+	s.refreshDeviceIndex()
 	for _, c := range cs {
 		if id, err := peer.Decode(c.PeerID); err == nil {
 			s.node.AddAddrs(id, c.Addrs)
 		}
+		for _, d := range devicesOfContact(c) {
+			s.restoreAddrs(d)
+		}
+	}
+	for _, d := range s.siblings() {
+		s.restoreAddrs(d)
 	}
 	if p := s.node.Port(); p != 0 && p != cfg.Port {
 		if err := s.st.SaveListenPort(p); err != nil {
@@ -160,7 +183,9 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 		}
 	}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
-	s.node.SetHandler(wire.MsgProtocol, s.handleMsgStream)
+	// Message streams check the sender themselves: a contact's newly
+	// linked device proves itself with the account's device list.
+	s.node.SetOpenHandler(wire.MsgProtocol, s.handleMsgStream)
 	s.node.SetHandler(wire.FileProtocol, s.handleFileStream)
 	s.node.SetOpenHandler(InviteProtocol, s.handleInviteStream)
 	s.recoverOutbox()
@@ -199,8 +224,9 @@ func (s *Service) Close() error {
 	return err
 }
 
-// ID is this device's permanent peer ID.
-func (s *Service) ID() string { return s.node.ID().String() }
+// ID is the account's permanent ID, what contacts know this user by;
+// empty before the device has an account.
+func (s *Service) ID() string { return s.AccountID() }
 
 // Store exposes the database for reads.
 func (s *Service) Store() *store.Store { return s.st }
@@ -261,31 +287,39 @@ func (s *Service) broadcastProfile() error {
 			s.queue("profile:"+c.PeerID, c.PeerID, wire.Frame{Type: wire.TProfile, Profile: s.wireProfile()})
 		}
 	}
+	s.syncSiblings("sync-profile", &wire.Sync{Profile: s.wireProfile(), Relays: s.Settings().Relays, SetRelays: true})
 	return nil
 }
 
 func (s *Service) wireProfile() *wire.Profile {
 	p := s.Profile()
-	return &wire.Profile{Name: p.Name, Avatar: p.Avatar, Rev: p.Rev, Relays: s.ownRelays()}
+	wp := &wire.Profile{Name: p.Name, Avatar: p.Avatar, Rev: p.Rev, Relays: s.ownRelays()}
+	// Always the list, so contacts also learn when it shrinks to one.
+	if l := s.OwnDevices(); len(l.Devices) > 0 {
+		wp.Devices = &l
+	}
+	return wp
 }
 
+// isContact reports a device of a contact, or another device of this
+// account: the peers allowed on the chat protocols.
 func (s *Service) isContact(p peer.ID) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.contacts[p]
+	account, self := s.accountOf(p)
+	return account != "" || self
 }
 
 func (s *Service) addContact(c store.Contact) error {
+	if c.Devices != nil && !verifyDevices(c.PeerID, c.Devices) {
+		c.Devices = nil
+	}
 	if err := s.st.PutContact(c); err != nil {
 		return err
 	}
-	if id, err := peer.Decode(c.PeerID); err == nil {
-		s.mu.Lock()
-		s.contacts[id] = true
-		s.mu.Unlock()
-		// The connection may predate the contact (an invite redeemed
-		// over it), so no connection event will say they're online.
-		if s.node != nil && s.node.Connected(id) {
+	s.refreshDeviceIndex()
+	// The connection may predate the contact (an invite redeemed over
+	// it), so no connection event will say they're online.
+	for _, d := range devicesOfContact(c) {
+		if id, err := peer.Decode(d); err == nil && s.node != nil && s.node.Connected(id) {
 			go s.onConnectedness(id, true)
 		}
 	}
@@ -293,32 +327,67 @@ func (s *Service) addContact(c store.Contact) error {
 	return nil
 }
 
+// syncContact sends a contact, as this device has it, to the account's
+// other devices.
+func (s *Service) syncContact(peerID string) {
+	c, err := s.st.Contact(peerID)
+	if err != nil {
+		return
+	}
+	c.Unread, c.InviteToken = 0, ""
+	s.syncSiblings("sync-contact:"+peerID, &wire.Sync{Peer: peerID, Contact: &c})
+}
+
 func (s *Service) onConnectedness(p peer.ID, online bool) {
-	id := p.String()
-	if online {
-		_, err := s.st.UpdateContact(id, func(c *store.Contact) {
+	if !online {
+		return
+	}
+	device := p.String()
+	account, self := s.accountOf(p)
+	if self || account != "" {
+		if addrs := s.node.KnownAddrs(p); len(addrs) > 0 {
+			s.st.SaveDeviceAddrs(device, addrs)
+		}
+	}
+	if !self && account != "" {
+		_, err := s.st.UpdateContact(account, func(c *store.Contact) {
 			c.LastSeen = time.Now()
-			if addrs := s.node.KnownAddrs(p); len(addrs) > 0 {
+			if addrs := s.node.KnownAddrs(p); len(addrs) > 0 && device == account {
 				c.Addrs = addrs
 			}
 		})
 		if err != nil {
 			s.ev.Logf("update contact: %v", err)
 		}
-		s.mu.Lock()
-		delete(s.backoff, id)
-		s.mu.Unlock()
-		s.Kick()
-		go s.resumeDownloads(id)
 	}
-	if s.ev.Presence != nil {
-		s.ev.Presence(id, online)
+	s.mu.Lock()
+	delete(s.backoff, device)
+	s.mu.Unlock()
+	s.Kick()
+	go s.resumeDownloads(device)
+}
+
+// restoreAddrs gives the node a device's last known addresses.
+func (s *Service) restoreAddrs(device string) {
+	if id, err := peer.Decode(device); err == nil {
+		if addrs := s.st.DeviceAddrs(device); len(addrs) > 0 {
+			s.node.AddAddrs(id, addrs)
+		}
 	}
 }
 
-// Online reports whether a contact is connected now.
+// Online reports whether any of a contact's devices is connected now.
 func (s *Service) Online(peerID string) bool {
-	id, err := peer.Decode(peerID)
+	for _, d := range s.devicesOf(peerID) {
+		if s.deviceOnline(d) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) deviceOnline(device string) bool {
+	id, err := peer.Decode(device)
 	return err == nil && s.node.Connected(id)
 }
 
@@ -335,8 +404,18 @@ func (s *Service) SetNickname(peerID, nickname string) error {
 	return err
 }
 
-// DeleteContact removes a contact, the conversation and its files.
+// DeleteContact removes a contact, the conversation and its files, on
+// every device of the account.
 func (s *Service) DeleteContact(peerID string) error {
+	if err := s.deleteContact(peerID); err != nil {
+		return err
+	}
+	s.syncSiblings("sync-contact:"+peerID, &wire.Sync{Peer: peerID, Removed: true})
+	return nil
+}
+
+func (s *Service) deleteContact(peerID string) error {
+	devices := s.devicesOf(peerID)
 	var files []string
 	for before := uint64(0); ; {
 		page, err := s.st.Messages(peerID, before, 500)
@@ -359,12 +438,12 @@ func (s *Service) DeleteContact(peerID string) error {
 	for _, id := range files {
 		s.removeAttachment(id)
 	}
-	if id, err := peer.Decode(peerID); err == nil {
-		s.mu.Lock()
-		delete(s.contacts, id)
-		s.mu.Unlock()
-		for _, c := range s.node.Host.Network().ConnsToPeer(id) {
-			c.Close()
+	s.refreshDeviceIndex()
+	for _, d := range devices {
+		if id, err := peer.Decode(d); err == nil {
+			for _, c := range s.node.Host.Network().ConnsToPeer(id) {
+				c.Close()
+			}
 		}
 	}
 	s.emitContacts()

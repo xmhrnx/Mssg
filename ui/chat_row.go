@@ -118,7 +118,7 @@ func (a *App) chatRow(c store.Contact, state giode.PressState) giode.Element {
 		Width: -1, Gap: 14, Align: giode.AlignCenter, Wrap: giode.WrapNoWrap,
 		Padding: giode.SymmetricInset(16, 10), Background: bg,
 	},
-		a.avatarView(name, c.Avatar, 54, a.online[c.PeerID]),
+		a.avatarView(name, c.Avatar, 54),
 		giode.Stack(giode.Styles{FlexGrow: 1, Gap: 4},
 			line(name, fsBody+1, "theme.text", nameWeight),
 			line(sub, fsSmall+1, subColor),

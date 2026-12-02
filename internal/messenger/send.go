@@ -25,12 +25,14 @@ func (s *Service) send(m store.Message) (store.Message, error) {
 	m.Outgoing = true
 	m.Time = time.Now()
 	m.Status = store.StatusPending
+	m.FromDevice = s.DeviceID()
 	if err := s.st.AddMessage(&m); err != nil {
 		return m, err
 	}
 	s.emitMessage(m)
 	s.emitContacts()
 	s.queue("msg:"+m.ID, m.Peer, wire.Frame{Type: wire.TMessage, Message: toWire(m)})
+	s.syncSiblings("sync-sent:"+m.ID, &wire.Sync{Peer: m.Peer, Sent: toWire(m)})
 	return m, nil
 }
 
@@ -96,6 +98,9 @@ func (s *Service) MarkRead(peerID string) {
 		s.st.UpdateContact(peerID, func(c *store.Contact) { c.Unread = 0 })
 		s.emitContacts()
 	}
+	if len(ids) > 0 {
+		s.syncSiblings("sync-read:"+ids[0], &wire.Sync{Peer: peerID, Read: ids})
+	}
 	s.sendReceipts(peerID, ids)
 }
 
@@ -116,20 +121,44 @@ func (s *Service) SendTyping(peerID string) {
 	}
 	s.typingAt[peerID] = time.Now()
 	s.mu.Unlock()
-	if !s.Online(peerID) {
-		return
+	for _, d := range s.devicesOf(peerID) {
+		if !s.deviceOnline(d) {
+			continue
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
+			defer cancel()
+			s.sendNow(ctx, d, wire.Frame{Type: wire.TTyping})
+		}()
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Second)
-		defer cancel()
-		s.sendNow(ctx, peerID, wire.Frame{Type: wire.TTyping})
-	}()
 }
 
-// SendCall sends a call signaling frame right away.
-func (s *Service) SendCall(ctx context.Context, peerID string, c wire.Call) error {
-	return s.sendNow(ctx, peerID, wire.Frame{Type: wire.TCall, Call: &c})
+// SendCall sends a call signaling frame right away: to one device, or
+// with device empty to every device of the contact (a call rings on
+// all of them). It fails only if no device took it.
+func (s *Service) SendCall(ctx context.Context, peerID, device string, c wire.Call) error {
+	f := wire.Frame{Type: wire.TCall, Call: &c}
+	if device != "" {
+		return s.sendNow(ctx, device, f)
+	}
+	devices := s.devicesOf(peerID)
+	errs := make(chan error, len(devices))
+	for _, d := range devices {
+		go func() { errs <- s.sendNow(ctx, d, f) }()
+	}
+	var err error
+	for range devices {
+		e := <-errs
+		if e == nil {
+			return nil // the rest finish on their own
+		}
+		err = e
+	}
+	return err
 }
+
+// Devices lists a contact's devices.
+func (s *Service) Devices(peerID string) []string { return s.devicesOf(peerID) }
 
 // DeleteForMe marks a message deleted on this device; Restore brings
 // it back. Its content and file stay until the conversation is cleared.
@@ -163,9 +192,10 @@ func (s *Service) DeleteForEveryone(id string) error {
 	if !m.Outgoing || m.Kind == store.KindCall {
 		return errors.New("only your own messages can be deleted for everyone")
 	}
-	s.st.Dequeue("msg:" + id)
+	s.dequeueMessage(id)
 	s.tombstone(id)
 	s.queue("delete:"+id, m.Peer, wire.Frame{Type: wire.TDelete, IDs: []string{id}})
+	s.syncSiblings("sync-delete:"+id, &wire.Sync{Peer: m.Peer, Deleted: []string{id}})
 	return nil
 }
 
@@ -206,7 +236,7 @@ func (s *Service) ClearConversation(peerID string) error {
 			if err := s.st.DeleteMessage(m.ID); err != nil {
 				return err
 			}
-			s.st.Dequeue("msg:" + m.ID)
+			s.dequeueMessage(m.ID)
 			s.removeAttachment(m.ID)
 		}
 	}

@@ -101,7 +101,7 @@ func (s *Service) SendFile(peerID string, r io.Reader, meta FileMeta) (store.Mes
 			pf.Close()
 		}
 	}
-	m := store.Message{Peer: peerID, Kind: kind, Attachment: a}
+	m := store.Message{Peer: peerID, Kind: kind, Attachment: a, FromDevice: s.DeviceID()}
 	m.ID = id
 	m.Outgoing = true
 	m.Time = time.Now()
@@ -111,6 +111,7 @@ func (s *Service) SendFile(peerID string, r io.Reader, meta FileMeta) (store.Mes
 	s.emitMessage(m)
 	s.emitContacts()
 	s.queue("msg:"+m.ID, m.Peer, wire.Frame{Type: wire.TMessage, Message: toWire(m)})
+	s.syncSiblings("sync-sent:"+m.ID, &wire.Sync{Peer: m.Peer, Sent: toWire(m)})
 	return m, nil
 }
 
@@ -168,7 +169,7 @@ func (s *Service) Download(id string) {
 		s.mu.Unlock()
 	}()
 	m, err := s.st.Message(id)
-	if err != nil || m.Outgoing || m.Attachment == nil || m.Attachment.State == store.TransferDone {
+	if err != nil || m.Attachment == nil || m.Attachment.State == store.TransferDone || s.fileSource(m) == s.DeviceID() {
 		return
 	}
 	s.setTransfer(id, store.TransferActive, "", -1)
@@ -195,8 +196,20 @@ func (s *Service) Download(id string) {
 
 var errHashMismatch = errors.New("file doesn't match what was sent")
 
+// fileSource is the device that holds a message's file: the contact's
+// device that sent it, or another device of this account.
+func (s *Service) fileSource(m store.Message) string {
+	if m.FromDevice != "" {
+		return m.FromDevice
+	}
+	if m.Outgoing {
+		return s.DeviceID()
+	}
+	return m.Peer
+}
+
 func (s *Service) fetch(m store.Message) error {
-	p, err := peer.Decode(m.Peer)
+	p, err := peer.Decode(s.fileSource(m))
 	if err != nil {
 		return err
 	}
@@ -302,12 +315,12 @@ func (s *Service) setTransfer(id string, state store.TransferState, path string,
 	}
 }
 
-// handleFileStream serves an attachment this device sent to the peer
-// asking for it.
+// handleFileStream serves an attachment this device has to the contact
+// in its conversation, or to another device of this account.
 func (s *Service) handleFileStream(st network.Stream) {
 	defer st.Close()
 	st.SetDeadline(time.Now().Add(30 * time.Second))
-	from := st.Conn().RemotePeer().String()
+	account, self := s.accountOf(st.Conn().RemotePeer())
 	var req wire.FileRequest
 	if err := wire.Read(bufio.NewReader(st), &req); err != nil {
 		st.Reset()
@@ -315,7 +328,7 @@ func (s *Service) handleFileStream(st network.Stream) {
 	}
 	fail := func(reason string) { wire.Write(st, wire.FileResponse{Error: reason}) }
 	m, err := s.st.Message(req.ID)
-	if err != nil || m.Peer != from || m.Attachment == nil || m.Attachment.Path == "" {
+	if err != nil || (!self && m.Peer != account) || m.Attachment == nil || m.Attachment.Path == "" || m.Attachment.State != store.TransferDone {
 		fail("no such file")
 		return
 	}

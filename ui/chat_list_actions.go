@@ -51,7 +51,7 @@ func (s *chatListActions) body() giode.Element {
 	})
 	return giode.Stack(giode.Styles{Width: -1, Gap: 2, Padding: giode.Inset{Bottom: 16}},
 		giode.Row(giode.Styles{Gap: 12, Align: giode.AlignCenter, Padding: giode.Inset{Left: 12, Bottom: 10}},
-			s.a.avatarView(c.Name, c.Avatar, 40, s.a.online[c.PeerID]),
+			s.a.avatarView(c.Name, c.Avatar, 40),
 			text(c.Name, fsBody+1, "theme.text", giode.FontWeightSemiBold)),
 		s.renameRow, s.muteRow, s.clearRow, s.deleteRow)
 }
