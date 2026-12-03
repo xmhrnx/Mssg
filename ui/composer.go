@@ -5,26 +5,20 @@ import (
 	"unicode"
 
 	"github.com/xmhrnx/giode"
-	"github.com/xmhrnx/giode/components/emojipicker"
-	"github.com/xmhrnx/giode/settings"
 )
 
-// composer is the message field with emoji, attachments, and send or
-// record-voice buttons.
+// composer is the message field with attachments, and send or
+// record-voice buttons. Emoji come from the keyboard.
 type composer struct {
 	a      *App
 	chat   *chatScreen
 	peer   string
 	drafts map[string]string
 
-	field    *giode.InputElement
-	emoji    *giode.IconButtonElement
-	attach   *giode.IconButtonElement
-	send     *giode.IconButtonElement
-	mic      *giode.IconButtonElement
-	picker   *emojipicker.Picker
-	emojiOn  bool
-	emojiBox *giode.SheetElement
+	field  *giode.InputElement
+	attach *giode.IconButtonElement
+	send   *giode.IconButtonElement
+	mic    *giode.IconButtonElement
 
 	attachSheet *attachSheet
 	recorder    *voiceRecorder
@@ -44,7 +38,6 @@ func newComposer(a *App, chat *chatScreen) *composer {
 		}).
 		OnPaste(c.paste)
 	c.field.SpellCheck(true)
-	c.emoji = iconButton("smile", 22, "Emoji", func() { c.emojiOn = true })
 	c.attach = iconButton("paperclip", 22, "Attach", func() { c.attachSheet.show(c.peer) })
 	c.send = giode.IconButton(icon("send-horizontal", 20, "#FFFFFF"), giode.Styles{
 		Width: 44, Height: 44, BorderRadius: 999, BackgroundGradient: gradientMine,
@@ -53,16 +46,6 @@ func newComposer(a *App, chat *chatScreen) *composer {
 	c.mic = giode.IconButton(icon("mic", 21, "#FFFFFF"), giode.Styles{
 		Width: 44, Height: 44, BorderRadius: 999, BackgroundGradient: gradientMine,
 	}).Label("Record a voice message").OnClick(func() { c.recorder.start(c.peer) })
-	c.picker = giode.EmojiPicker().OnPick(func(e string) {
-		c.field.InsertText(e)
-		recents := c.picker.Recents()
-		go func() {
-			// Remembered across restarts; losing them is harmless.
-			_ = settings.Save("emojiRecents", recents)
-		}()
-	})
-	c.picker.SetRecents(settings.Value("emojiRecents", []string{}))
-	c.emojiBox = giode.Sheet(&c.emojiOn, func() giode.Element { return c.picker }).Detents(giode.DetentMedium, giode.DetentLarge)
 	c.attachSheet = newAttachSheet(a)
 	return c
 }
@@ -122,7 +105,7 @@ func (c *composer) view() giode.Element {
 		return giode.Stack(giode.Styles{Width: -1}, c.recorder.view(), c.attachSheet.view())
 	}
 	// The microphone is always there; send joins it once there's text.
-	actions := []giode.Element{c.attach, giode.Box(giode.Styles{FlexGrow: 1}, c.field), c.emoji, c.mic}
+	actions := []giode.Element{c.attach, giode.Box(giode.Styles{FlexGrow: 1}, c.field), c.mic}
 	if hasText(c.field.Text()) {
 		actions = append(actions, c.send)
 	}
@@ -130,5 +113,5 @@ func (c *composer) view() giode.Element {
 		Width: -1, Gap: 4, Align: giode.AlignEnd, Wrap: giode.WrapNoWrap,
 		Padding: giode.Inset{Top: 8, Bottom: 10, Left: 6, Right: 10}, Background: "theme.background",
 	}, actions...)
-	return giode.Stack(giode.Styles{Width: -1}, bar, c.emojiBox, c.attachSheet.view())
+	return giode.Stack(giode.Styles{Width: -1}, bar, c.attachSheet.view())
 }

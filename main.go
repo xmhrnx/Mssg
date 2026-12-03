@@ -24,20 +24,21 @@ func main() {
 	root := ui.New()
 	desktop := giode.IsPlatform(giode.PlatformDesktop)
 	app := giode.New(giode.Config{
-		Title:             "Mssg",
-		Icon:              assets.Icon,
-		Size:              image.Pt(1080, 760),
-		MinSize:           image.Pt(360, 520),
-		Resizable:         true,
-		Frameless:         desktop, // the app draws its own title bar
-		Center:            true,
-		CloseToTray:       desktop, // keeps receiving with the window closed; Settings turns it off
-		StartInTray:       giode.StartInTrayAtLogin,
-		Background:        "theme.background",
-		FollowSystemTheme: true,
-		OnBackground:      root.OnBackground,
-		OnForeground:      root.OnForeground,
-		OnOpenURL:         root.OnOpenURL,
+		Title:       "Mssg",
+		Icon:        assets.Icon,
+		Size:        image.Pt(1080, 760),
+		MinSize:     image.Pt(360, 520),
+		Resizable:   true,
+		Frameless:   desktop, // the app draws its own title bar
+		Center:      true,
+		CloseToTray: desktop, // keeps receiving with the window closed; Settings turns it off
+		StartInTray: giode.StartInTrayAtLogin,
+		Background:  "theme.background",
+		// The app's own setting decides; "System" follows the phone.
+		OnSystemThemeChange: root.OnSystemThemeChange,
+		OnBackground:        root.OnBackground,
+		OnForeground:        root.OnForeground,
+		OnOpenURL:           root.OnOpenURL,
 		SingleInstanceLock: &giode.SingleInstanceLock{
 			UniqueID: "6d3f0b7e-2c1a-4f7e-9a51-mssg-desktop",
 		},

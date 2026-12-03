@@ -1,8 +1,8 @@
 [app]
 name = "Mssg"
 id = "app.mssg.messenger"
-version = "1.4.0"
-build = 6
+version = "1.4.1"
+build = 7
 icon = "assets/icon.png"
 splash_color = "#0B0D12"
 splash_color_light = "#F5F6FA"

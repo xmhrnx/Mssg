@@ -2,7 +2,6 @@ package ui
 
 import (
 	"time"
-	"unicode"
 
 	"github.com/xmhrnx/giode"
 	"github.com/xmhrnx/giode/styles/properties"
@@ -109,9 +108,12 @@ func (a *App) bubble(m store.Message, corners giode.Corners) giode.Element {
 	case store.KindFile:
 		return a.fileBubble(m, corners)
 	}
-	if isJumbo(m.Text) && !m.Deleted && !m.Hidden {
+	if n := emojiOnly(m.Text); n > 0 && n <= 3 && !m.Deleted && !m.Hidden {
+		// A line height well above the size, with padding, so the
+		// emoji's full height shows on every screen density.
 		return giode.Stack(giode.Styles{Gap: 2, Align: alignFor(m.Outgoing)},
-			giode.Text(m.Text, giode.Styles{FontSize: 44, FontFamily: emojiFamily}),
+			giode.Box(giode.Styles{Padding: giode.SymmetricInset(2, 6)},
+				giode.Text(m.Text, giode.Styles{FontSize: 44, LineHeight: 62, FontFamily: emojiFamily})),
 			metaLine(m, false))
 	}
 	return textBubble(m, corners)
@@ -122,24 +124,6 @@ func alignFor(out bool) properties.Align {
 		return giode.AlignEnd
 	}
 	return giode.AlignStart
-}
-
-// isJumbo reports a short message of only emoji, shown large.
-func isJumbo(s string) bool {
-	if s == "" {
-		return false
-	}
-	count := 0
-	for _, r := range s {
-		switch {
-		case r == 0x200d || (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0x1f3fb && r <= 0x1f3ff) || unicode.IsSpace(r):
-			continue
-		case r < 0x2000 || unicode.IsLetter(r) || unicode.IsDigit(r):
-			return false
-		}
-		count++
-	}
-	return count > 0 && count <= 3
 }
 
 // bubbleStyle is the shell of a bubble: the gradient for yours.

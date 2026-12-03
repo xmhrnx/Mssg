@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/xmhrnx/giode"
+	"github.com/xmhrnx/giode/styles/properties"
 
 	"github.com/xmhrnx/mssg/internal/messenger"
 	"github.com/xmhrnx/mssg/internal/store"
@@ -84,6 +85,18 @@ type App struct {
 	// doesn't overwrite a newer one.
 	reloadSeq, appliedSeq int
 	dataDir               string
+
+	// The theme the system bars were last set for.
+	barsSet  bool
+	barsMode properties.Mode
+}
+
+// OnSystemThemeChange follows the phone's light or dark setting when the
+// app's theme is "System".
+func (a *App) OnSystemThemeChange(bool) {
+	if a.svc == nil || a.svc.Settings().Theme == "system" || a.svc.Settings().Theme == "" {
+		applyTheme("system")
+	}
 }
 
 // New creates the root; Attach connects it to the window.
@@ -404,6 +417,10 @@ func (a *App) applyStayOnline() {
 
 // View is the window's content, built every frame.
 func (a *App) View() giode.Element {
+	if m := properties.CurrentMode(); !a.barsSet || m != a.barsMode {
+		a.barsSet, a.barsMode = true, m
+		setLightBars(m == properties.ModeLight)
+	}
 	var page giode.Element
 	switch a.phase {
 	case phaseLoading:

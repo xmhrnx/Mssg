@@ -32,8 +32,8 @@ func TestIsJumbo(t *testing.T) {
 		"12":    false,
 		"":      false,
 	} {
-		if got := isJumbo(s); got != want {
-			t.Errorf("isJumbo(%q) = %v", s, got)
+		if n := emojiOnly(s); (n > 0 && n <= 3) != want {
+			t.Errorf("jumbo(%q) = %v", s, !want)
 		}
 	}
 }
@@ -107,6 +107,14 @@ func TestInviteCode(t *testing.T) {
 		got, ok := inviteCode(in)
 		if ok != (want != "") || got != want && want != "" {
 			t.Errorf("inviteCode(%q) = %q %v", in, got, ok)
+		}
+	}
+}
+
+func TestEmojiOnly(t *testing.T) {
+	for s, want := range map[string]int{"👍": 1, "👍 ❤️": 2, "👨‍👩‍👧": 1, "123": 0, "hi 👍": 0, "": 0, "1️⃣": 1} {
+		if got := emojiOnly(s); got != want {
+			t.Errorf("emojiOnly(%q) = %d, want %d", s, got, want)
 		}
 	}
 }
