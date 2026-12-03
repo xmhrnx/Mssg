@@ -3,6 +3,8 @@ package ui
 import (
 	"time"
 
+	"gioui.org/layout"
+
 	"github.com/xmhrnx/giode"
 	"github.com/xmhrnx/giode/styles/properties"
 
@@ -14,6 +16,9 @@ const (
 	tailRadius   = 6
 	bubbleMax    = 440
 	groupWindow  = 3 * time.Minute
+	// emojiMaxPx is the largest em, in pixels, the emoji font's 109 px
+	// bitmaps draw at whole.
+	emojiMaxPx = 104
 )
 
 // groupsWith reports whether two messages sit together as one block.
@@ -109,14 +114,24 @@ func (a *App) bubble(m store.Message, corners giode.Corners) giode.Element {
 		return a.fileBubble(m, corners)
 	}
 	if n := emojiOnly(m.Text); n > 0 && n <= 3 && !m.Deleted && !m.Hidden {
-		// A line height well above the size, with padding, so the
-		// emoji's full height shows on every screen density.
 		return giode.Stack(giode.Styles{Gap: 2, Align: alignFor(m.Outgoing)},
-			giode.Box(giode.Styles{Padding: giode.SymmetricInset(2, 6)},
-				giode.Text(m.Text, giode.Styles{FontSize: 44, LineHeight: 62, FontFamily: emojiFamily})),
+			giode.Box(giode.Styles{Padding: giode.SymmetricInset(2, 6)}, jumboEmoji(m.Text)),
 			metaLine(m, false))
 	}
 	return textBubble(m, corners)
+}
+
+// jumboEmoji shows emoji large, but no larger on screen than the emoji
+// font's own pictures: the renderer cuts them off past that size.
+func jumboEmoji(text string) giode.Element {
+	return giode.Raw(func(gtx layout.Context) layout.Dimensions {
+		size := float32(44)
+		if px := gtx.Metric.PxPerSp; px > 0 {
+			size = min(size, emojiMaxPx/px)
+		}
+		st := giode.Styles{FontSize: properties.FontSize(size), LineHeight: properties.LineHeight(size * 1.4), FontFamily: emojiFamily}
+		return giode.Text(text, st).Layout(gtx)
+	})
 }
 
 func alignFor(out bool) properties.Align {

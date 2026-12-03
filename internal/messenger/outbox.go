@@ -149,7 +149,7 @@ func (s *Service) deliverTo(peerID string) {
 			next := it
 			next.Attempts++
 			s.st.UpdateQueued(it, &next)
-			delay := min(5*time.Minute, time.Duration(1<<min(it.Attempts, 6))*5*time.Second)
+			delay := min(30*time.Second, time.Duration(1<<min(it.Attempts, 6))*2*time.Second)
 			s.mu.Lock()
 			s.backoff[peerID] = time.Now().Add(delay)
 			s.mu.Unlock()

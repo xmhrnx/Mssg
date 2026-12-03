@@ -83,6 +83,7 @@ func newAddContactSheet(a *App) *addContactSheet {
 		a.openChat(s.friend.PeerID)
 	})
 	s.scan = primaryButton("Scan their QR code", func() {
+		s.hide()
 		a.scanner.show("Scan your contact's code", a.handleLink)
 	}).Icon(icon("camera", 18, "#FFFFFF"))
 	s.input = textField("e.g. 7-guitarist-revenge").Submit(func(string) { s.redeem() })

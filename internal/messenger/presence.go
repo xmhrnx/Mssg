@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	presenceMin = 30 * time.Second
-	presenceMax = 30 * time.Minute
+	presenceMin = 15 * time.Second
+	presenceMax = 2 * time.Minute
 )
 
 // presenceLoop keeps connections to contacts' devices, and this

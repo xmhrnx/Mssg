@@ -131,8 +131,11 @@ func Start(ctx context.Context, cfg Config) (*Node, error) {
 
 	h.Network().Notify(&network.NotifyBundle{
 		ConnectedF: func(_ network.Network, c network.Conn) {
-			if p := c.RemotePeer(); cfg.IsContact(p) && cfg.OnConnectedness != nil {
-				go cfg.OnConnectedness(p, true)
+			if p := c.RemotePeer(); cfg.IsContact(p) {
+				h.ConnManager().Protect(p, "mssg-contact")
+				if cfg.OnConnectedness != nil {
+					go cfg.OnConnectedness(p, true)
+				}
 			}
 		},
 		DisconnectedF: func(net network.Network, c network.Conn) {
@@ -280,46 +283,54 @@ func (n *Node) Reach(ctx context.Context, p peer.ID) error {
 }
 
 func (n *Node) reach(ctx context.Context, p peer.ID) error {
-	if len(n.Host.Peerstore().Addrs(p)) > 0 {
-		dctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		err := n.Host.Connect(dctx, peer.AddrInfo{ID: p})
-		cancel()
-		if err == nil {
-			return nil
-		}
-	}
 	lctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	found := make(chan peer.AddrInfo, 8)
+	ok := make(chan struct{})
+	var once sync.Once
 	var wg sync.WaitGroup
+	dial := func(d time.Duration) {
+		defer wg.Done()
+		dctx, dcancel := context.WithTimeout(lctx, d)
+		defer dcancel()
+		if err := n.Host.Connect(dctx, peer.AddrInfo{ID: p}); err == nil {
+			once.Do(func() { close(ok) })
+		} else {
+			n.cfg.Logf("dial %s: %v", p.ShortString(), err)
+		}
+	}
+	found := func(info peer.AddrInfo) {
+		if len(info.Addrs) == 0 {
+			return
+		}
+		n.Host.Peerstore().AddAddrs(p, info.Addrs, peerstore.TempAddrTTL)
+		wg.Add(1)
+		go dial(15 * time.Second)
+	}
+	if len(n.Host.Peerstore().Addrs(p)) > 0 {
+		wg.Add(1)
+		go dial(10 * time.Second)
+	}
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		if info, err := n.DHT.FindPeer(lctx, p); err == nil {
-			found <- info
+			found(info)
 		}
 	}()
 	go func() {
 		defer wg.Done()
 		for info := range n.DHT.FindProvidersAsync(lctx, PresenceKey(p), 4) {
 			if info.ID == p {
-				found <- info
+				found(info)
 			}
 		}
 	}()
-	go func() { wg.Wait(); close(found) }()
-	for info := range found {
-		if len(info.Addrs) == 0 {
-			continue
-		}
-		n.Host.Peerstore().AddAddrs(p, info.Addrs, peerstore.TempAddrTTL)
-		dctx, dcancel := context.WithTimeout(lctx, 15*time.Second)
-		err := n.Host.Connect(dctx, peer.AddrInfo{ID: p})
-		dcancel()
-		if err == nil {
-			return nil
-		}
-		n.cfg.Logf("dial %s: %v", p.ShortString(), err)
+	all := make(chan struct{})
+	go func() { wg.Wait(); close(all) }()
+	select {
+	case <-ok:
+		return nil
+	case <-all:
 	}
 	if n.Connected(p) {
 		return nil

@@ -229,6 +229,7 @@ type linkApproval struct {
 func newLinkApproval(a *App) *linkApproval {
 	l := &linkApproval{a: a}
 	l.scan = primaryButton("Scan the code on the new device", func() {
+		l.hide()
 		a.scanner.show("Scan the code on your new device", a.handleLink)
 	}).Icon(icon("camera", 18, "#FFFFFF"))
 	l.input = textField("e.g. 7-guitarist-revenge").Submit(func(string) { l.readTyped() })
